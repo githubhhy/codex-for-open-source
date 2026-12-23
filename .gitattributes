@@ -1,0 +1,4 @@
+/.tools/** -text
+*.pyc binary
+*.png binary
+*.cmd text eol=crlf

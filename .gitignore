@@ -1,0 +1,6 @@
+/rtl_code/
+# Simulation sessions contain temporary RTL copies and compiled models.
+/.tools/asip-*/
+*.vvp
+*.vcd
+
