@@ -1,0 +1,31 @@
+{
+  "seed": 5501,
+  "full": true,
+  "backend": "Verilator dsp_top (adapted)",
+  "groups": {
+    "single": {
+      "cases": 100000,
+      "events": 100000
+    },
+    "chain": {
+      "cases": 100000,
+      "events": 100000
+    },
+    "memory": {
+      "cases": 50000,
+      "events": 150000
+    },
+    "control": {
+      "cases": 10000,
+      "events": 10000
+    },
+    "pipeline": {
+      "cases": 50000,
+      "events": 50000
+    }
+  },
+  "continuous": {
+    "cycles": 1000002,
+    "writes": 166667
+  }
+}

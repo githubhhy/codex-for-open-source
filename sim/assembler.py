@@ -43,6 +43,7 @@ class Program:
     dm: tuple = field(default_factory=lambda: ({}, {}))
     initial: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
+    padding: dict = field(default_factory=dict)  # source line -> added NOPs
 
     def hex(self):
         return "".join(f"{self.words.get(i, 0x81000000):08X}\n"
@@ -347,8 +348,120 @@ def encode(mnemonic, args, symbols):
     raise ValueError(f"未知指令 {op}")
 
 
-def assemble(source):
-    p = Program()
+PIPELINE_WINDOW = 5  # The butterfly owns the AGU for issue plus five clocks.
+# All users of the shared address generator, including implicit stack traffic.
+_AGU_OPS = ("ld", "st", "dblld", "dblst", "in", "out", "mulld", "macld", "muldblld",
+            "conv", "addlst_1", "sublst_1", "sublst_2", "call_1", "call_2", "ret",
+            "reti", "butterfly")
+_PATTERNS = {name: (int(bits.replace("?", "0"), 2), int(bits.replace("0", "1").replace("?", "0"), 2))
+             for name, bits in PREFIX.items()}
+
+
+def matches(word, entry):
+    value, mask = _PATTERNS[entry]
+    return word is not None and (word >> 22) & mask == value
+
+
+# P6 writers compete with both P5 load ports, even when the P6 predicate
+# ultimately disables its own write. All use bits [21:17] for the GPR.
+_P6_WRITERS = ("move_3", "addl_5", "addl_6", "subl_5", "addlst_1", "sublst_1",
+               "sublst_2", "acc1_1", "acc1_3")
+_P6_PREFIXES = {prefix for prefix in range(1024)
+                if any(matches(prefix << 22, op) for op in _P6_WRITERS)}
+
+# Five-bit register fields actually read, excluding immediates and destinations.
+_READ_OPS = {
+    (12,): "move_2 move_4 jump_1 call_1 abs led_1 led_2 led_3 absl_2 negl_2 movel_2".split()
+           + [op+"_2" for op in ALU+SHIFTS],
+    (7,): "addl_2 addl_3 subl_2 subl_3 cmpl_2 cmpl_3 addl_5 addl_6 subl_5".split(),
+    (12, 7): "addl_4 subl_4 cmpl_4 movel_1 acc1_1 acc1_2 mul mac mdm mulld macld muldblld".split()
+             + [op+"_1" for op in ALU+SHIFTS],
+    (7, 0): ["addlst_1", "sublst_1", "sublst_2"],
+    (17, 12): ["dblst"],
+    (8,): ["rep"],
+}
+_READ_FIELDS = {prefix: fields for fields, entries in _READ_OPS.items()
+                for prefix in range(1024) if any(matches(prefix << 22, op) for op in entries)}
+
+
+def reads_gpr(word, regno):
+    if matches(word, "ld") or matches(word, "st"):
+        indexed = (word >> 27 & 7) in (0, 1)
+        return ((indexed and (word >> 7 & 31) == regno) or
+                (matches(word, "st") and (word >> 17 & 31) == regno))
+    if matches(word, "butterfly"):
+        return regno in (26, 27)
+    return any((word >> shift & 31) == regno for shift in _READ_FIELDS.get(word >> 22, ()))
+
+
+def pipeline_hazard(prev, word, distance):
+    """Decode dependencies using elapsed clocks, including flushed words."""
+    if prev is None or word is None or not 1 <= distance <= PIPELINE_WINDOW:
+        return None
+    if matches(prev, "butterfly"):
+        for entry in _AGU_OPS:
+            if matches(word, entry):
+                op = entry.split("_")[0].upper()
+                effect = "栈访问和返回地址" if op in ("CALL", "RET", "RETI") else "访存及蝶形写回"
+                return f"BUTTERFLY-{op}", f"蝶形运算仍占用访存通路，{op} 可能影响{effect}，建议至少间隔 5 拍"
+    if distance != 1:
+        return None
+    if prev >> 22 in _P6_PREFIXES:
+        dest = prev >> 17 & 31
+        stale = reads_gpr(word, dest)
+        if matches(word, "dblld") or matches(word, "muldblld"):
+            second = word >> 12 & 31 if matches(word, "dblld") else (word >> 17 & 28) | (word & 3)
+            extra = f"，同时可能读到 R{dest} 旧值" if stale else ""
+            return "P6-DUAL", f"长运算与双载入同拍写回，第二路 R{second} 可能漏写{extra}，建议间隔一条 NOP"
+        if stale:
+            code = "MOVE-ST" if matches(prev, "move_3") and matches(word, "st") else "P6-RAW"
+            return code, f"长运算结果尚不可用，后条指令可能读到 R{dest} 旧值，建议间隔一条 NOP"
+    if matches(prev, "set_2") and (prev >> 17 & 31) in (SPR["stp0"], SPR["stp1"]):
+        if matches(word, "conv"):
+            ports = ((word >> 12 & 3, word >> 14 & 7), (word >> 7 & 3, word >> 9 & 7))
+        elif matches(word, "dblld"):
+            ports = ((word >> 7 & 3, word >> 27 & 7), (word >> 5 & 3, word >> 9 & 7))
+        else:
+            return None
+        if any(ar < 2 and mode in (2, 3, 5, 7) for ar, mode in ports):
+            return "STP-DUAL", "设置 STP 后立即双路寻址可能使用旧步长，建议间隔一条 NOP"
+    return None
+
+
+def pipeline_conflicts(program):
+    """Check straight-line code and potential direct targets without changing PM."""
+    for addr, word in program.words.items():
+        if addr not in program.lines:
+            continue  # inserted NOP without a source line
+        line = program.lines[addr]
+        for distance in range(1, PIPELINE_WINDOW+1):
+            risk = pipeline_hazard(program.words.get(addr-distance), word, distance)
+            if risk:
+                yield addr, f"第 {line} 行 · {risk[1]}"
+        if not (matches(word, "jump_2") or matches(word, "call_2")):
+            continue
+        target = (word >> 6) & 0x7ff
+        slots = (word >> 27) & 3
+        # The target follows JMP/CALL by four clocks regardless of slot count.
+        if target == addr+slots+1:
+            continue
+        for offset in range(PIPELINE_WINDOW):
+            dest = target + offset
+            for src in range(addr+4+offset-PIPELINE_WINDOW, addr+slots+1):
+                risk = pipeline_hazard(program.words.get(src), program.words.get(dest), addr+4+offset-src)
+                if risk:
+                    yield dest, (f"第 {line} 行 · 若跳转至 {target:04X}，第 {program.lines[src]} 行到"
+                                 f"第 {program.lines[dest]} 行 · {risk[1]}")
+
+
+def pipeline_warnings(program):
+    for _, message in pipeline_conflicts(program):
+        yield message
+
+
+def _encode_image(source, _padding=None):
+    """Encode an individual layout pass. Also used to probe raw RTL in tests."""
+    p = Program(padding=dict(_padding or {}))
     pc, pending, line = 0, [], 1
 
     def define(name, value):
@@ -376,12 +489,18 @@ def assemble(source):
                 check(len(args) == 2, ".equ 需要名称和值")
                 define(args[0], number(args[1], p.symbols))
             else:
-                pending.append((line, pc, op, args))
                 if op not in (".dm0", ".dm1", ".reg"):
+                    for _ in range(p.padding.get(line, 0)):
+                        check(pc < 1408 and pc not in p.lines, "调度后 PM 空间不足或地址冲突")
+                        p.words[pc], p.lines[pc] = 0x81000000, line
+                        pc += 1
                     check(pc < 1408, "超出本版 PM 实装的 1408 字")
                     check(pc not in p.lines, f"地址 0x{pc:04X} 重复")
                     p.lines[pc] = line
+                    pending.append((line, pc, op, args))
                     pc += 1
+                else:
+                    pending.append((line, pc, op, args))
         for line, pc, op, args in pending:
             if op in (".dm0", ".dm1"):
                 check(len(args) >= 2, "需要起始地址和至少一个数据")
@@ -402,16 +521,175 @@ def assemble(source):
             else:
                 p.words[pc] = encode(op, args, p.symbols)
         check(p.words, "没有可执行指令")
-        # MOVE_3 writes R at P6. An immediately following ST can sample stale data.
-        for addr, word in p.words.items():
-            if addr - 1 not in p.words:
-                continue
-            prev = p.words[addr - 1]
-            if (re.fullmatch(PREFIX["move_3"].replace("?", "."), f"{prev:032b}"[:10])
-                    and re.fullmatch(PREFIX["st"].replace("?", "."), f"{word:032b}"[:10])
-                    and ((prev ^ word) >> 17 & 31) == 0):
-                p.warnings.append(f"第 {p.lines[addr]} 行 · MOVE 后立即 ST 可能读到旧值，建议间隔一条 NOP")
+        p.warnings.extend(pipeline_warnings(p))
     except ValueError as exc:
         raise AssemblyError(line, str(exc)) from None
     return p
 
+
+def _writes_gpr(word, regno):
+    """Kill a known indirect target whenever the register might be overwritten."""
+    if matches(word, "dblld"):
+        return regno in (word >> 17 & 31, word >> 12 & 31)
+    if matches(word, "muldblld"):
+        return regno in (word >> 2 & 31, (word >> 17 & 28) | (word & 3))
+    if matches(word, "mulld") or matches(word, "macld"):
+        return regno == (word >> 2 & 31)
+    if (word >> 17 & 31) != regno:
+        return False
+    return word >> 22 in _P6_PREFIXES or any(matches(word, op) for op in
+        ("set_1", "move_1", "ld", "arith_16b", "logic_16b", "shift_16b"))
+
+
+_TRANSFERS = ("jump_1", "jump_2", "call_1", "call_2", "ret", "reti")
+
+
+def _targets(image, pc, calls):
+    """Return known PM targets, or None for a computed destination."""
+    word = image.words[pc]
+    if matches(word, "jump_2") or matches(word, "call_2"):
+        return {word >> 6 & 0x7ff}
+    if matches(word, "jump_1") or matches(word, "call_1"):
+        regno = word >> 12 & 31
+        possible = {image.initial[regno] & 0x7ff} if regno in image.initial else set()
+        for value in image.words.values():
+            if not _writes_gpr(value, regno):
+                continue
+            if not matches(value, "set_1"):
+                return None
+            possible.add(value & 0x7ff)
+        return possible or None
+    if calls and matches(word, "ret"):
+        return calls
+    # Standalone returns can have a preloaded SP and stack. Do not infer
+    # pointers from arbitrary data that happens to look like a PM address.
+    for addr in range(pc-1, -1, -1):
+        value = image.words.get(addr, 0x81000000)
+        if any(matches(value, op) for op in _TRANSFERS):
+            break
+        if (value >> 17 & 31) == SPR["sp"]:
+            if matches(value, "move_2"):
+                break
+            if matches(value, "set_2"):
+                slot = (value-1) & 0xffff
+                if slot in image.dm[1]:
+                    return {image.dm[1][slot] & 0x7ff}
+                break
+    return None
+
+
+def _layout(image, original, padding):
+    """Adjust field widths for the original logical blocks, including added words."""
+    physical = {line: pc for pc, line in image.lines.items()}
+    for pc, word in original.words.items():
+        repeat = matches(word, "rep")
+        if not repeat and not any(matches(word, op) for op in _TRANSFERS):
+            continue
+        count = word & 127 if repeat else word >> 27 & 3
+        line = original.lines[pc]
+        extra = 0
+        for i in range(pc+1, pc+count+1):
+            member = original.lines.get(i)
+            extra += padding.get(member, 0)
+            if member and physical[member] != physical[line]+i-pc+extra:
+                raise AssemblyError(line, "固定地址阻止扩展循环或延迟槽")
+        if not extra:
+            continue
+        if repeat:
+            if count+extra > 127:
+                raise AssemblyError(line, "补足间隔后 REP 块超过 127 个字")
+            image.words[physical[line]] = (word & ~127) | (count+extra)
+        else:
+            if count+extra > 3:
+                raise AssemblyError(line, "补足间隔需要超过 3 个延迟槽，请移出有依赖的指令")
+            image.words[physical[line]] = (image.words[physical[line]] & ~(3 << 27)) | ((count+extra) << 27)
+    return physical
+
+
+def _edges(image):
+    """Control-flow edges carry elapsed clocks, including flushes."""
+    words = image.words
+    calls = {pc+1+(word >> 27 & 3) for pc, word in words.items()
+             if matches(word, "call_1") or matches(word, "call_2")}
+    edges, transfers = {}, {}
+    for pc, word in words.items():
+        if matches(word, "rep"):
+            end = pc + (word & 127)
+            edges.setdefault(end, [(end+1, 1)]).append((pc+1, 1))
+        elif any(matches(word, op) for op in _TRANSFERS):
+            slots = word >> 27 & 3
+            last = pc+slots
+            distance = 4 + int(matches(word, "ret") or matches(word, "reti")) - slots
+            targets = _targets(image, pc, calls)
+            transfers[image.lines[pc]] = targets
+            paths = [(addr, distance) for addr in targets] if targets else [(None, distance)]
+            if (matches(word, "jump_1") or matches(word, "jump_2")) and word & 31:
+                paths.append((last+1, distance))
+            edges[last] = paths
+    return edges, transfers
+
+
+def _required_padding(image, edges):
+    """Walk only as far as the longest resource reservation can reach."""
+    required = {}
+    words = image.words
+    for start, producer in words.items():
+        if matches(producer, "butterfly"):
+            window = PIPELINE_WINDOW
+        elif producer >> 22 in _P6_PREFIXES or matches(producer, "set_2"):
+            window = 1
+        else:
+            continue
+        todo, seen = [(start, 0)], set()
+        while todo:
+            pc, elapsed = todo.pop()
+            if (pc, elapsed) in seen:
+                continue
+            seen.add((pc, elapsed))
+            for dest, clocks in edges.get(pc, ((pc+1, 1),)):
+                distance = clocks+elapsed
+                if distance > window:
+                    continue
+                if dest is None:
+                    if any(pipeline_hazard(producer, w, distance) for w in words.values()):
+                        raise AssemblyError(image.lines[start], "间接转移目标未知，无法保证跨分支间隔，请使用标签或调整延迟槽")
+                    continue
+                if pipeline_hazard(producer, words.get(dest), distance):
+                    line = image.lines[dest]
+                    required[line] = max(required.get(line, 0), window+1-distance)
+                    continue  # this edge will consume the remaining reservation
+                if distance < window:
+                    todo.append((dest, distance))
+    return required
+
+
+def assemble(source):
+    """Compile a single relocatable instruction image for every frontend."""
+    original = _encode_image(source)
+    image = original
+    physical = {line: pc for pc, line in original.lines.items()}
+    padding = {}
+    edges, initial = _edges(original)
+    while True:
+        needed = _required_padding(image, edges)
+        if not needed:
+            image.warnings.clear()
+            # Inserted NOPs have no source breakpoint of their own.
+            image.lines = {pc: line for line, pc in physical.items()}
+            return image
+        for line, count in needed.items():
+            padding[line] = padding.get(line, 0) + count
+            if padding[line] > PIPELINE_WINDOW:
+                raise AssemblyError(line, "无法在固定布局中满足流水线间隔")
+        image = _encode_image(source, padding)
+        physical = _layout(image, original, padding)
+        edges, current = _edges(image)
+        for line, targets in initial.items():
+            if targets is None:
+                if any(physical[n]-padding.get(n, 0) != pc for pc, n in original.lines.items()):
+                    raise AssemblyError(line, "动态目标可能因地址移动而失效，请使用可重定位的标签")
+                continue
+            relocated = {physical[original.lines[t]]-padding.get(original.lines[t], 0)
+                         if t in original.lines else t for t in targets}
+            if relocated != current[line]:
+                raise AssemblyError(line, "补足间隔会改变固定跳转或栈目标，请用标签指定程序地址")

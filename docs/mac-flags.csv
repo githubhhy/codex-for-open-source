@@ -1,0 +1,12 @@
+case,instructions,transitions,frames,seed,backend
+sticky,20,12,128,20261225,Icarus+Verilator
+overflow,27,22,170,20261225,Icarus+Verilator
+limits,19,14,122,20261225,Icarus+Verilator
+predicate,16,5,104,20261225,Icarus+Verilator
+multiply_ss,192,117,1160,20261225,Icarus+Verilator
+multiply_su,192,114,1160,20261225,Icarus+Verilator
+multiply_us,192,114,1160,20261225,Icarus+Verilator
+multiply_uu,192,116,1160,20261225,Icarus+Verilator
+post,131,59,794,20261225,Icarus+Verilator
+post_round,131,57,794,20261225,Icarus+Verilator
+overlap,40,27,198,20261225,Icarus+Verilator

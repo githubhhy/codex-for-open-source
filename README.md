@@ -1,6 +1,8 @@
 # ASIP DSP 汇编与仿真
 
-**首次接手请先读[工作记录与开发交接](docs/WORKLOG-2026-12-23.md)。** 仓库不包含 `rtl_code/`。请从项目负责人处取得配套文件，按交接文档放在仓库根目录。仅汇编也需要其中的指令和寄存器定义。手册中指向 RTL 的链接在本地补齐文件后可用。
+[正确性验证进度与复验命令](docs/PROGRESS.md)汇总跨仿真器、指令功能、流水线、随机长测、定点 DSP 和中断唤醒的结果与边界。
+
+**首次接手请先读[环境与基线](docs/WORKLOG-2026-12-23.md)和[跨仿真器配置记录](docs/WORKLOG-2026-12-24.md)。** 仓库不包含 `rtl_code/`。请从项目负责人处取得配套文件，按交接文档放在仓库根目录。仅汇编也需要其中的指令和寄存器定义。手册中指向 RTL 的链接在本地补齐文件后可用。
 
 在当前 Windows 电脑上双击 **[启动模拟器.cmd](启动模拟器.cmd)**，或在项目根目录执行 `python asip.py`。默认打开累计和示例，按 **F5** 运行。结束后，R0 和 R4 均显示 `000010`（十进制 16），DM1 地址 0…3 依次为 3、8、6、16。
 
@@ -18,7 +20,7 @@
 | 简化 RAM | `--memory fast` | 用独立数组实现相同的块范围、读延迟和写入时的 Q 输出 |
 | 逐拍对比 | `--memory compare` | 同时启动以上两个实例，第一处差异会报告周期、PC、字段和两侧值 |
 
-调试新程序时，建议选 **逐拍对比**，勾选 **未初始化 DM 保留 X**，再按 F5。默认将未赋初值的 DM 清零，勾选后这些位置保留未知值，便于发现先读后写。未实装的片内地址始终读零。显示和对比使用十六进制，含 X 的半字节会丢失部分位信息。两边都显示 X 时，仍需检查数据来源。
+调试新程序时，建议选 **逐拍对比**，勾选 **未初始化 DM 保留 X**，再按 F5。默认将未赋初值的 DM 清零，勾选后这些位置保留未知值，便于发现先读后写。未实装的片内地址始终读零。界面和快照仍用十六进制显示。寄存器、DM 请求数据、Q/D 输出和片内 DM 读回按位核对 0、1、X、Z，即使两边都显示 `00000X`，也能识别末位组 `000X` 和 `001X` 之间的差异。
 
 从首条指令进入译码开始，工具逐拍检查取指和译码地址、冲刷、关钟请求、指令字、全部 R/ACR/SR、访存记录、PM 与两路 DM 的端口值及 MEM_EN。对比模式结束时（含命令行达到周期上限），工具还会直接读回两个实例各自的 3072 个片内 DM 字，与面板记录逐字核对，不推进时钟。
 
@@ -42,8 +44,9 @@
 | [调用与返回](examples/03_call.asm) | SP 回到 0x100，DM0[0] = 81 |
 | [溢出与饱和](examples/04_flags.asm) | R3 = 0x800000，R5 = 0x7fffff，R4、R6 保留两次 FL0 |
 | [复数蝶形](examples/05_butterfly.asm) | DM0 保存 12、8，DM1 保存 24、16 |
+| [双载入与写回](examples/writeback_hazard.asm) | 汇编器自动补一拍，R5 = 44，R6 和 R7 均为 45 |
 
-点积例中尝试删掉 `move.s7` 和 `st` 之间的 `nop`，就能观察到 ST 取了 R3 的旧值。汇编器会提示这一特定风险，不会自动插入 NOP。
+点积例中即使删掉 `move.s7` 和 `st` 之间的 `nop`，汇编器也会补齐这一拍，DM1[8] 仍应为 122。
 
 ## 命令行
 
@@ -53,13 +56,48 @@ python asip.py examples/02_dot_product.asm --memory compare --x-dm --trace
 python asip.py examples/02_dot_product.asm --hex program.hex --json state.json
 python asip.py examples/03_call.asm --assemble-only --hex call.hex
 python asip.py examples/04_flags.asm --gui
+python asip.py examples/irq_sleep.asm --irq INT0@22x3 --limit 100 --irq-replay --json irq.json
+python asip.py examples/irq_burst.asm --irq INT0@22x24 --limit 150 --irq-guard --json guard.json
 python -m unittest discover -s tests -v
 ```
 
 无图形界面时默认最多执行 10000 拍，可用 `--limit 50000` 调整。正常结束返回 0，汇编或仿真错误返回 1，触达周期上限返回 2。JSON 中寄存器值、DM 地址和值为十六进制字符串，DM 只包含初始化或写过的位置。`--trace` 每行列出周期、刚送入流水线的地址和指令字、当拍变化、访存元组（存储区号、十进制字地址、是否写、十六进制值），以及 DM0/DM1 的直接输出 Q、寄存后输出 D 和时钟控制器的 MEM_EN。
 
+### 统一汇编与流水线间隔
+
+图形界面、命令行、仅汇编和 HEX 导出共用同一套编译规则。汇编器检查顺序代码、跳转、返回、延迟槽及 REP 首尾的依赖，按需要补 NOP，重新计算标签和块长度。原文件保持不变。插入记录见命令行输出或 JSON 的 `schedule.before_line`，键为源码行号，值为新增拍数。
+
+例如 `JMP.d3` 的最后一个延迟槽执行 `move.s7 r3,acr0`，目标第一条执行 `st dm1(8),r3`，两条指令紧邻。汇编器会让目标入口先执行一条 NOP，使 ST 取得新值。循环体扩展时，REP 编码中的长度同步更新。
+
+### 编译和运行示例
+
+```powershell
+python -B -X utf8 asip.py examples/writeback_hazard.asm --memory compare
+python -B -X utf8 asip.py examples/writeback_hazard.asm --assemble-only --hex program.hex
+```
+
+运行示例时，双载入前自动增加一条 NOP。R5 为 44，两次读取再加一的结果均为 45。第二条命令导出同一份指令字。详见[写回报告](docs/writeback.csv)和[跨分支、循环复验](docs/schedule.csv)。
+
+建议使用标签表达程序地址，例如 `.reg r19,entry`、`.dm1 72,resume`。如果插入间隔会破坏固定地址、超过容量、超出延迟槽或 REP 长度，或动态目标无法安全重定位，汇编器会报出源码行号。外部中断、程序运行中构造的地址和固定时序仍需按实际程序验证。详见[指令手册第 9 节](docs/ISA.md)。
+
+### 命令行中断诊断和保护
+
+`--irq INT0@22x3` 从第 22 拍起使 INT0 有效 3 拍，可多次指定。该模式用原工程顶层和片内宏运行固定的外部时钟窗口，在 SLEEP 期间继续观察引脚，输出 R0…7、SP、中断配置和 DM1 访问。默认按原始轨迹判定，检测到风险返回 1，否则返回 0。`--irq-replay` 另跑调整引脚时序的对照，保留原退出码。
+
+单源外部中断可选 `--irq-guard`，与 `--irq-replay` 互斥。它保留原版结果，再用相同输入跑一次，在测试台保持已开始应答的请求，暂存与 RETI 清理重叠的请求，并在控制器未置服务标志时屏蔽重入直到返回。退出码按保护轨迹判定，有风险为 1，未完成为 2，正常结束为 0。保护会改变内核接收中断的时刻，验证原硬件行为时请使用默认模式。详见[中断示例、诊断与边界](docs/IRQ-FIX.md)。图形界面暂未接入这一模式。
+
 ## 回归验证
 
+- 运行 `python -B -X utf8 -m sim.verify_special --cross` 核对 SQRT、EXP、LOG2、RECIP 和 LEDL 的四种读写路径。见[指令说明第 8.1 节](docs/ISA.md)和[逐组精度记录](docs/special-functions.csv)。
+- 运行 `python -B -X utf8 -m sim.verify_mac_flags --cross` 验证 MAC 粘滞标志和 FL0 全宽读回。用 `--seed` 改变输入及标志初值。见[逐程序记录](docs/mac-flags.csv)及[标志说明](docs/ISA.md)。
+- 运行 `python -B -X utf8 -m sim.verify_irq_diagnostics --cross` 检查模拟器的风险提示和可选引脚输入对照。见[85 组实测结果](docs/irq-diagnostics.csv)。
+- 运行 `python -B -X utf8 -m sim.verify_irq_bursts --cross` 检查持续电平、连续边沿和压栈后取指地址。用[连续中断示例](examples/irq_burst.asm)及[复验命令](docs/IRQ-FIX.md)查看各引脚应答和配对返回次数。
+- 运行 `python -B -X utf8 -m sim.verify_irq_guard --cross` 在相同输入下对比[原版和保护模式](docs/irq-guard.csv)，检查逐次主程序写回、中断向量、栈和返回。
+- 运行 `python -B -X utf8 -m sim.verify_irq_protocol --cross` 检查首次短应答和[不同程序下的中断握手](docs/irq-protocol.csv)。用 `--seed` 改变测试程序与激励。
+- 运行 `python -B -X utf8 -m sim.verify_interrupts --cross`，从独立顶层的六路外部引脚验证停钟、唤醒、中断优先级和 RETI。省略 `--cross` 仅运行 Icarus。INT0、INT1 低电平短脉冲有四组可复现的写回异常，见[逐例记录](docs/interrupts.csv)。增加 `--strict` 可让这些已知异常也触发失败退出。
+- 本机运行 `python -B -X utf8 -m sim.verify_verilator`，使用 D 盘的 Verilator 5.054 与 Icarus 逐拍核对五个示例。请参阅[工具路径、二态模型适配与验证边界](docs/WORKLOG-2026-12-24.md)。
+- 运行 `python -B -X utf8 -m sim.verify_top`，用[独立测试台](tests/dsp_top_tb.v)实例化原工程 `dsp_top`，与调试器的宏模式对照五个示例。需补齐 `rtl_code/rtl/digital/asip/periph/`。本机 Icarus 实测 125 拍及 5 个初始帧一致。[导出、回放与 VCS 验证步骤](docs/WORKLOG-2026-12-24.md)说明了采样方式和适用范围。
+- [边界测试](tests/test_boundaries.py)用 Python 整数运算核对有符号饱和与定点舍入，并检查双路访存跨块转发、REP 后分支、外部 RAM 和部分位未知的读写。
 - [存储器测试](tests/test_memory.py) 检查编译产物中 8 个时钟门、11 个 PM 宏和 12 个 DM 宏。五个示例分别运行 44、21、27、14、19 拍。固定种子 5501 的程序覆盖所有实装块，按源操作数独立核对 768 次写和 612 次读。另有跨块、地址回卷、未实装地址、X 传播、关钟前写回和人为制造差异的测试。
 - [时钟门测试台](tests/clock_gate.v) 单独驱动原版 `clk_gated`，检查关钟延迟、高电平期间使能切换、调试暂停和中断恢复时的时钟输出。汇编调试器内没有中断激励。
 - [指令测试](tests/test_asip.py) 使用已知编码和预期结果检查代表性程序。[界面测试](tests/test_gui.py) 检查断点、单步、复位、模式切换和数值显示。两种存储器模式共用同一 CPU、时钟和外部接口模型，逐拍一致无法排除这些共享逻辑中的错误。

@@ -1,7 +1,7 @@
 import re
 import unittest
 
-from sim.assembler import CORE, ROOT, PREFIX, ALU, SHIFTS, AssemblyError, assemble
+from sim.assembler import CORE, ROOT, PREFIX, ALU, SHIFTS, AssemblyError, assemble, _encode_image
 from sim.engine import Simulation, NAMES
 
 
@@ -99,7 +99,7 @@ clrb gpio_p0,0""".splitlines()
         expected = set(re.findall(r"^\s*\x60(\w+):\s*begin", decoder, re.M))
         expected = {k.lower() for k in expected if k.lower() in PREFIX} - {"in", "out"}
         reached = set()
-        for word in assemble("\n".join(cases)).words.values():
+        for word in _encode_image("\n".join(cases)).words.values():
             matches = [k for k in expected if re.fullmatch(PREFIX[k].replace("?", "."), f"{word:032b}"[:10])]
             self.assertEqual(len(matches), 1)
             reached.update(matches)
@@ -144,9 +144,9 @@ class Core(unittest.TestCase):
     def test_move_store_hazard(self):
         self.execute("set r1,13\nset r2,9\nmul acr0,r1,r2\nnop\nnop\n"
                      "move.s7 r3,acr0\nst dm0(5),r3\nst dm1(3),r3")
-        self.assertTrue(self.sim.program.warnings)
+        self.assertEqual(sum(self.sim.program.padding.values()), 1)
         self.expect(R3=117)
-        self.assertEqual(self.sim.dm, ({5: "000000"}, {3: "000075"}))
+        self.assertEqual(self.sim.dm, ({5: "000075"}, {3: "000075"}))
 
     def test_flags(self):
         self.execute(example("04"))

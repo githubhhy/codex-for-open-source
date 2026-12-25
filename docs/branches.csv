@@ -1,0 +1,307 @@
+case,group,frames,issued,flushed,gap,status,expected_actual,static,dynamic,seed,backend
+jump_imm_0_d0,control,22,11,3,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_1_d0,control,17,6,3,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_ret_d0,control,31,13,10,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_ret_d1,control,31,14,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_ret_d2,control,31,15,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_ret_d3,control,31,16,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_reti_d0,control,31,13,10,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_reti_d1,control,31,14,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_reti_d2,control,31,15,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d0_reti_d3,control,31,16,7,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_0_d0,control,22,11,3,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_1_d0,control,17,6,3,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_ret_d0,control,31,13,10,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_ret_d1,control,31,14,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_ret_d2,control,31,15,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_ret_d3,control,31,16,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_reti_d0,control,31,13,10,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_reti_d1,control,31,14,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_reti_d2,control,31,15,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d0_reti_d3,control,31,16,7,,PASS,,0,0,20261226,Icarus+Verilator
+back_d0,control,32,12,12,,PASS,,0,0,20261226,Icarus+Verilator
+nested_d0,control,37,18,11,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_0_d1,control,21,11,2,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_1_d1,control,17,7,2,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_ret_d0,control,30,13,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_ret_d1,control,30,14,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_ret_d2,control,30,15,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_ret_d3,control,30,16,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_reti_d0,control,30,13,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_reti_d1,control,30,14,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_reti_d2,control,30,15,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d1_reti_d3,control,30,16,6,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_0_d1,control,21,11,2,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_1_d1,control,17,7,2,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_ret_d0,control,30,13,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_ret_d1,control,30,14,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_ret_d2,control,30,15,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_ret_d3,control,30,16,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_reti_d0,control,30,13,9,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_reti_d1,control,30,14,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_reti_d2,control,30,15,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d1_reti_d3,control,30,16,6,,PASS,,0,0,20261226,Icarus+Verilator
+back_d1,control,31,15,8,,PASS,,0,0,20261226,Icarus+Verilator
+nested_d1,control,37,18,11,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_0_d2,control,20,11,1,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_1_d2,control,17,8,1,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_ret_d0,control,29,13,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_ret_d1,control,29,14,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_ret_d2,control,29,15,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_ret_d3,control,29,16,5,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_reti_d0,control,29,13,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_reti_d1,control,29,14,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_reti_d2,control,29,15,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d2_reti_d3,control,29,16,5,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_0_d2,control,20,11,1,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_1_d2,control,17,8,1,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_ret_d0,control,29,13,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_ret_d1,control,29,14,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_ret_d2,control,29,15,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_ret_d3,control,29,16,5,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_reti_d0,control,29,13,8,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_reti_d1,control,29,14,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_reti_d2,control,29,15,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d2_reti_d3,control,29,16,5,,PASS,,0,0,20261226,Icarus+Verilator
+back_d2,control,30,18,4,,PASS,,0,0,20261226,Icarus+Verilator
+nested_d2,control,37,18,11,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_0_d3,control,19,11,0,,PASS,,0,0,20261226,Icarus+Verilator
+jump_imm_1_d3,control,17,9,0,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_ret_d0,control,28,13,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_ret_d1,control,28,14,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_ret_d2,control,28,15,5,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_ret_d3,control,28,16,4,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_reti_d0,control,28,13,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_reti_d1,control,28,14,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_reti_d2,control,28,15,5,,PASS,,0,0,20261226,Icarus+Verilator
+call_imm_d3_reti_d3,control,28,16,4,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_0_d3,control,19,11,0,,PASS,,0,0,20261226,Icarus+Verilator
+jump_reg_1_d3,control,17,9,0,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_ret_d0,control,28,13,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_ret_d1,control,28,14,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_ret_d2,control,28,15,5,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_ret_d3,control,28,16,4,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_reti_d0,control,28,13,7,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_reti_d1,control,28,14,6,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_reti_d2,control,28,15,5,,PASS,,0,0,20261226,Icarus+Verilator
+call_reg_d3_reti_d3,control,28,16,4,,PASS,,0,0,20261226,Icarus+Verilator
+back_d3,control,29,21,0,,PASS,,0,0,20261226,Icarus+Verilator
+nested_d3,control,37,18,11,,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d0_pad0,branch,21,10,3,4,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d0_pad1,branch,22,11,3,5,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d1_pad0,branch,20,10,2,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d1_pad1,branch,21,11,2,3,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d2_pad0,branch,20,11,1,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d2_pad1,branch,21,12,1,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_jmp_d3_pad0,branch,20,12,0,0,HAZARD,"{'DM0[1]': (63, 0)}",1,1,20261226,Icarus+Verilator
+MOVE-ST_jmp_d3_pad1,branch,21,13,0,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d0_pad0,branch,21,10,3,4,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d0_pad1,branch,22,11,3,5,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d1_pad0,branch,20,10,2,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d1_pad1,branch,21,11,2,3,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d2_pad0,branch,20,11,1,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d2_pad1,branch,21,12,1,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_indirect_d3_pad0,branch,20,12,0,0,HAZARD,"{'DM0[1]': (63, 0)}",0,1,20261226,Icarus+Verilator
+MOVE-ST_indirect_d3_pad1,branch,21,13,0,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d0_pad0,branch,21,10,3,4,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d0_pad1,branch,22,11,3,5,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d1_pad0,branch,20,10,2,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d1_pad1,branch,21,11,2,3,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d2_pad0,branch,20,11,1,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d2_pad1,branch,21,12,1,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_call_d3_pad0,branch,20,12,0,0,HAZARD,"{'DM0[1]': (63, 0)}",1,1,20261226,Icarus+Verilator
+MOVE-ST_call_d3_pad1,branch,21,13,0,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d0_pad0,branch,22,10,4,5,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d0_pad1,branch,23,11,4,6,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d1_pad0,branch,21,10,3,3,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d1_pad1,branch,22,11,3,4,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d2_pad0,branch,21,11,2,2,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d2_pad1,branch,22,12,2,3,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d3_pad0,branch,21,12,1,1,PASS,,0,0,20261226,Icarus+Verilator
+MOVE-ST_ret_d3_pad1,branch,22,13,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d0_pad0,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d0_pad1,branch,20,9,3,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d1_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d1_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d2_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d2_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_jmp_d3_pad0,branch,18,10,0,0,HAZARD,"{'AR0': (1, 0), 'AR1': (1, 0)}",1,1,20261226,Icarus+Verilator
+STP-CONV_jmp_d3_pad1,branch,19,11,0,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d0_pad0,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d0_pad1,branch,20,9,3,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d1_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d1_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d2_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d2_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_indirect_d3_pad0,branch,18,10,0,0,HAZARD,"{'AR0': (1, 0), 'AR1': (1, 0)}",0,1,20261226,Icarus+Verilator
+STP-CONV_indirect_d3_pad1,branch,19,11,0,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d0_pad0,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d0_pad1,branch,20,9,3,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d1_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d1_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d2_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d2_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_call_d3_pad0,branch,18,10,0,0,HAZARD,"{'AR0': (1, 0), 'AR1': (1, 0)}",1,1,20261226,Icarus+Verilator
+STP-CONV_call_d3_pad1,branch,19,11,0,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d0_pad0,branch,20,8,4,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d0_pad1,branch,21,9,4,6,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d1_pad0,branch,19,8,3,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d1_pad1,branch,20,9,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d2_pad0,branch,19,9,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d2_pad1,branch,20,10,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d3_pad0,branch,19,10,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-CONV_ret_d3_pad1,branch,20,11,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d0_pad0,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d0_pad1,branch,20,9,3,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d1_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d1_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d2_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d2_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d3_pad0,branch,18,10,0,0,HAZARD,"{'AR0': (1, 0), 'AR1': (1, 0)}",1,1,20261226,Icarus+Verilator
+STP-DBLLD_jmp_d3_pad1,branch,19,11,0,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d0_pad0,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d0_pad1,branch,20,9,3,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d1_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d1_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d2_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d2_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d3_pad0,branch,18,10,0,0,HAZARD,"{'AR0': (1, 0), 'AR1': (1, 0)}",0,1,20261226,Icarus+Verilator
+STP-DBLLD_indirect_d3_pad1,branch,19,11,0,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d0_pad0,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d0_pad1,branch,20,9,3,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d1_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d1_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d2_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d2_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_call_d3_pad0,branch,18,10,0,0,HAZARD,"{'AR0': (1, 0), 'AR1': (1, 0)}",1,1,20261226,Icarus+Verilator
+STP-DBLLD_call_d3_pad1,branch,19,11,0,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d0_pad0,branch,20,8,4,5,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d0_pad1,branch,21,9,4,6,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d1_pad0,branch,19,8,3,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d1_pad1,branch,20,9,3,4,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d2_pad0,branch,19,9,2,2,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d2_pad1,branch,20,10,2,3,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d3_pad0,branch,19,10,1,1,PASS,,0,0,20261226,Icarus+Verilator
+STP-DBLLD_ret_d3_pad1,branch,20,11,1,2,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d0_pad0,branch,28,17,3,4,HAZARD,"{'R3': (99, 12)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d0_pad5,branch,33,22,3,9,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d1_pad0,branch,27,17,2,2,HAZARD,"{'R3': (99, 12), 'DM1[0]': (24, 20), 'DM1[9]': (None, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d1_pad5,branch,32,22,2,7,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d2_pad0,branch,27,18,1,1,HAZARD,"{'R3': (99, 10)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d2_pad5,branch,32,23,1,6,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d3_pad0,branch,27,19,0,0,HAZARD,"{'R3': (99, 10)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_jmp_d3_pad5,branch,32,24,0,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d0_pad0,branch,28,17,3,4,HAZARD,"{'R3': (99, 12)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d0_pad5,branch,33,22,3,9,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d1_pad0,branch,27,17,2,2,HAZARD,"{'R3': (99, 12), 'DM1[0]': (24, 20), 'DM1[9]': (None, 24)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d1_pad5,branch,32,22,2,7,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d2_pad0,branch,27,18,1,1,HAZARD,"{'R3': (99, 10)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d2_pad5,branch,32,23,1,6,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d3_pad0,branch,27,19,0,0,HAZARD,"{'R3': (99, 10)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_indirect_d3_pad5,branch,32,24,0,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_call_d1_pad0,branch,27,17,2,2,HAZARD,"{'R3': (99, 12), 'DM1[0]': (24, 20), 'DM1[9]': (None, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_call_d1_pad5,branch,32,22,2,7,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_call_d2_pad0,branch,27,18,1,1,HAZARD,"{'R3': (99, 10)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_call_d2_pad5,branch,32,23,1,6,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_call_d3_pad0,branch,27,19,0,0,HAZARD,"{'R3': (99, 10)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_call_d3_pad5,branch,32,24,0,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_ret_d1_pad0,branch,28,17,3,3,HAZARD,"{'R3': (99, 8), 'DM1[1]': (16, 4), 'DM1[10]': (None, 16)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_ret_d1_pad5,branch,33,22,3,8,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_ret_d2_pad0,branch,28,18,2,2,HAZARD,"{'R3': (99, 12), 'DM1[0]': (24, 20), 'DM1[9]': (None, 24)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_ret_d2_pad5,branch,33,23,2,7,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-LD_ret_d3_pad0,branch,28,19,1,1,HAZARD,"{'R3': (99, 10)}",0,1,20261226,Icarus+Verilator
+BUTTERFLY-LD_ret_d3_pad5,branch,33,24,1,6,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d0_pad0,branch,18,7,3,4,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d0_pad1,branch,19,8,3,5,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d1_pad0,branch,17,7,2,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d1_pad1,branch,18,8,2,3,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d2_pad0,branch,17,8,1,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d2_pad1,branch,18,9,1,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d3_pad0,branch,17,9,0,0,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_jmp_d3_pad1,branch,18,10,0,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d0_pad0,branch,18,7,3,4,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d0_pad1,branch,19,8,3,5,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d1_pad0,branch,17,7,2,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d1_pad1,branch,18,8,2,3,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d2_pad0,branch,17,8,1,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d2_pad1,branch,18,9,1,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d3_pad0,branch,17,9,0,0,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_indirect_d3_pad1,branch,18,10,0,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d0_pad0,branch,18,7,3,4,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d0_pad1,branch,19,8,3,5,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d1_pad0,branch,17,7,2,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d1_pad1,branch,18,8,2,3,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d2_pad0,branch,17,8,1,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d2_pad1,branch,18,9,1,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d3_pad0,branch,17,9,0,0,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_call_d3_pad1,branch,18,10,0,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d0_pad0,branch,19,7,4,5,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d0_pad1,branch,20,8,4,6,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d1_pad0,branch,18,7,3,3,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d1_pad1,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d2_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d2_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d3_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+ADD-ST_ret_d3_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d0_pad0,branch,18,7,3,4,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d0_pad1,branch,19,8,3,5,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d1_pad0,branch,17,7,2,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d1_pad1,branch,18,8,2,3,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d2_pad0,branch,17,8,1,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d2_pad1,branch,18,9,1,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d3_pad0,branch,17,9,0,0,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_jmp_d3_pad1,branch,18,10,0,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d0_pad0,branch,18,7,3,4,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d0_pad1,branch,19,8,3,5,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d1_pad0,branch,17,7,2,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d1_pad1,branch,18,8,2,3,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d2_pad0,branch,17,8,1,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d2_pad1,branch,18,9,1,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d3_pad0,branch,17,9,0,0,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_indirect_d3_pad1,branch,18,10,0,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d0_pad0,branch,18,7,3,4,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d0_pad1,branch,19,8,3,5,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d1_pad0,branch,17,7,2,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d1_pad1,branch,18,8,2,3,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d2_pad0,branch,17,8,1,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d2_pad1,branch,18,9,1,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d3_pad0,branch,17,9,0,0,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_call_d3_pad1,branch,18,10,0,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d0_pad0,branch,19,7,4,5,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d0_pad1,branch,20,8,4,6,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d1_pad0,branch,18,7,3,3,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d1_pad1,branch,19,8,3,4,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d2_pad0,branch,18,8,2,2,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d2_pad1,branch,19,9,2,3,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d3_pad0,branch,18,9,1,1,PASS,,0,0,20261226,Icarus+Verilator
+LD-ADD_ret_d3_pad1,branch,19,10,1,2,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-CALL_gap0,agu,14,10,3,0,HAZARD,"{'SP': (74, 73), 'DM1[73]': (9, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-CALL_gap1,agu,15,11,3,1,HAZARD,"{'SP': (74, 73), 'DM1[73]': (10, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-CALL_gap2,agu,16,12,3,2,HAZARD,"{'SP': (74, 73), 'DM1[0]': (24, 20), 'DM1[73]': (11, None), 'DM1[14]': (None, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-CALL_gap3,agu,17,13,3,3,HAZARD,"{'SP': (74, 73), 'DM1[1]': (16, 4), 'DM1[73]': (12, None), 'DM1[16]': (None, 16)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-CALL_gap4,agu,18,14,3,4,HAZARD,"{'SP': (74, 73), 'DM1[73]': (13, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-CALL_gap5,agu,19,15,3,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-RET_gap0,agu,14,9,4,0,HAZARD,"{'SP': (72, 73), 'PC': (12, 20)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RET_gap1,agu,15,10,4,1,HAZARD,"{'SP': (72, 73), 'PC': (13, 20)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RET_gap2,agu,16,11,4,2,HAZARD,"{'SP': (72, 73), 'PC': (14, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RET_gap3,agu,17,12,4,3,HAZARD,"{'SP': (72, 73), 'PC': (15, 16)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RET_gap4,agu,18,13,4,4,HAZARD,"{'SP': (72, 73), 'PC': (16, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RET_gap5,agu,19,14,4,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-RETI_gap0,agu,14,9,4,0,HAZARD,"{'SP': (72, 73), 'PC': (12, 20)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RETI_gap1,agu,15,10,4,1,HAZARD,"{'SP': (72, 73), 'PC': (13, 20)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RETI_gap2,agu,16,11,4,2,HAZARD,"{'SP': (72, 73), 'PC': (14, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RETI_gap3,agu,17,12,4,3,HAZARD,"{'SP': (72, 73), 'PC': (15, 16)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RETI_gap4,agu,18,13,4,4,HAZARD,"{'SP': (72, 73), 'PC': (16, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-RETI_gap5,agu,19,14,4,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-ST_gap0,agu,14,13,0,0,HAZARD,"{'DM0[12]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-ST_gap1,agu,15,14,0,1,HAZARD,"{'DM0[12]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-ST_gap2,agu,16,15,0,2,HAZARD,"{'DM0[12]': (666, None), 'DM1[0]': (24, 20), 'DM1[12]': (None, 24)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-ST_gap3,agu,17,16,0,3,HAZARD,"{'DM0[12]': (666, None), 'DM1[1]': (16, 4), 'DM1[13]': (None, 16)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-ST_gap4,agu,18,17,0,4,HAZARD,"{'DM0[12]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-ST_gap5,agu,19,18,0,5,PASS,,0,0,20261226,Icarus+Verilator
+BUTTERFLY-DBLST_gap0,agu,14,13,0,0,HAZARD,"{'DM0[11]': (666, None), 'DM1[15]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-DBLST_gap1,agu,15,14,0,1,HAZARD,"{'DM0[11]': (666, None), 'DM1[15]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-DBLST_gap2,agu,16,15,0,2,HAZARD,"{'DM0[11]': (666, None), 'DM1[15]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-DBLST_gap3,agu,17,16,0,3,HAZARD,"{'DM0[11]': (666, None), 'DM1[15]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-DBLST_gap4,agu,18,17,0,4,HAZARD,"{'DM0[11]': (666, None), 'DM1[15]': (666, None)}",1,1,20261226,Icarus+Verilator
+BUTTERFLY-DBLST_gap5,agu,19,18,0,5,PASS,,0,0,20261226,Icarus+Verilator

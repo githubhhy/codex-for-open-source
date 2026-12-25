@@ -1,0 +1,86 @@
+case,frames,pulses,effect,risk,clk,r0,r1,r6,replay_pulses,replay_r0,replay_r1,replay_r6,backend
+edge_sleep_0,101,INT0@22x1,OK,,,1,0,528,,,,,Icarus+Verilator
+edge_sleep_0_w3,101,INT0@22x3,OK,,,1,0,528,,,,,Icarus+Verilator
+level_sleep_0_w1,101,INT0@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+level_sleep_0_w2,101,INT0@22x2,OK,,,0,0,528,,,,,Icarus+Verilator
+level_sleep_0_w3,101,INT0@22x3,MAIN+ISR+STACK,SHORT_ACK,28,0,0,529,INT0@22x4,1,0,528,Icarus+Verilator
+level_sleep_0_w4,101,INT0@22x4,OK,,,1,0,528,,,,,Icarus+Verilator
+level_sleep_0_w5,101,INT0@22x5,OK,,,1,0,528,,,,,Icarus+Verilator
+level_sleep_0_w6,101,INT0@22x6,OK,,,1,0,528,,,,,Icarus+Verilator
+edge_run_0,101,INT0@22x1,OK,,,1,0,528,,,,,Icarus+Verilator
+level_run_0_w1,101,INT0@22x1,MAIN+ISR+STACK,SHORT_ACK,26,0,0,529,INT0@22x2,1,0,528,Icarus+Verilator
+level_run_0_w2,101,INT0@22x2,OK,,,1,0,528,,,,,Icarus+Verilator
+level_run_0_w3,101,INT0@22x3,OK,,,1,0,528,,,,,Icarus+Verilator
+level_run_0_w4,101,INT0@22x4,OK,,,1,0,528,,,,,Icarus+Verilator
+level_run_0_w5,101,INT0@22x5,OK,,,1,0,528,,,,,Icarus+Verilator
+level_run_0_w6,101,INT0@22x6,OK,,,1,0,528,,,,,Icarus+Verilator
+edge_sleep_1,101,INT1@22x1,OK,,,0,1,528,,,,,Icarus+Verilator
+edge_sleep_1_w3,101,INT1@22x3,OK,,,0,1,528,,,,,Icarus+Verilator
+level_sleep_1_w1,101,INT1@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+level_sleep_1_w2,101,INT1@22x2,OK,,,0,0,528,,,,,Icarus+Verilator
+level_sleep_1_w3,101,INT1@22x3,MAIN+ISR+STACK,SHORT_ACK,28,0,0,529,INT1@22x4,0,1,528,Icarus+Verilator
+level_sleep_1_w4,101,INT1@22x4,OK,,,0,1,528,,,,,Icarus+Verilator
+level_sleep_1_w5,101,INT1@22x5,OK,,,0,1,528,,,,,Icarus+Verilator
+level_sleep_1_w6,101,INT1@22x6,OK,,,0,1,528,,,,,Icarus+Verilator
+edge_run_1,101,INT1@22x1,OK,,,0,1,528,,,,,Icarus+Verilator
+level_run_1_w1,101,INT1@22x1,MAIN+ISR+STACK,SHORT_ACK,26,0,0,529,INT1@22x2,0,1,528,Icarus+Verilator
+level_run_1_w2,101,INT1@22x2,OK,,,0,1,528,,,,,Icarus+Verilator
+level_run_1_w3,101,INT1@22x3,OK,,,0,1,528,,,,,Icarus+Verilator
+level_run_1_w4,101,INT1@22x4,OK,,,0,1,528,,,,,Icarus+Verilator
+level_run_1_w5,101,INT1@22x5,OK,,,0,1,528,,,,,Icarus+Verilator
+level_run_1_w6,101,INT1@22x6,OK,,,0,1,528,,,,,Icarus+Verilator
+edge_sleep_2,101,INT2@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_run_2,101,INT2@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_sleep_3,101,INT3@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_run_3,101,INT3@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_sleep_4,101,INT4@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_run_4,101,INT4@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_sleep_5,101,INT5@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+edge_run_5,101,INT5@22x1,OK,,,0,0,528,,,,,Icarus+Verilator
+idle,101,,OK,,,0,0,0,,,,,Icarus+Verilator
+global_mask,101,INT0@22x3,OK,,,0,0,0,,,,,Icarus+Verilator
+source_mask,101,INT0@22x3,OK,,,0,0,0,,,,,Icarus+Verilator
+early_edge,101,INT0@10x1,OK,,,1,0,528,,,,,Icarus+Verilator
+late_edge,129,INT0@70x8,OK,,,1,0,528,,,,,Icarus+Verilator
+reti_again,102,INT0@22x3 INT0@45x3,OK,,,2,0,528,,,,,Icarus+Verilator
+ret_again,101,INT0@22x3 INT0@45x3,OK,,,1,0,528,,,,,Icarus+Verilator
+same_priority,101,INT0@22x3 INT1@22x3,OK,,,1,1,528,,,,,Icarus+Verilator
+high_first,101,INT0@22x3 INT1@22x3,OK,,,1,1,528,,,,,Icarus+Verilator
+preemption,101,INT0@22x3 INT1@32x3,OK,,,1,1,528,,,,,Icarus+Verilator
+short_run_0_t10,101,INT0@10x1,MAIN+ISR+STACK,SHORT_ACK,14,0,0,529,INT0@10x2,1,0,528,Icarus+Verilator
+short_run_0_t15,101,INT0@15x1,MAIN+ISR+STACK,SHORT_ACK,19,0,0,529,INT0@15x2,1,0,528,Icarus+Verilator
+short_run_0_t27,101,INT0@27x1,MAIN+ISR+STACK,SHORT_ACK,31,0,0,529,INT0@27x2,1,0,528,Icarus+Verilator
+short_run_0_t37,101,INT0@37x1,MAIN+ISR+STACK,SHORT_ACK,41,0,0,529,INT0@37x2,1,0,528,Icarus+Verilator
+short_sleep_0_t10,101,INT0@10x3,MAIN+ISR+STACK,SHORT_ACK,16,0,0,529,INT0@10x4,1,0,528,Icarus+Verilator
+short_sleep_0_t16,101,INT0@16x3,MAIN+ISR+STACK,SHORT_ACK,22,0,0,529,INT0@16x4,1,0,528,Icarus+Verilator
+short_sleep_0_t39,101,INT0@39x3,MAIN+ISR+STACK,SHORT_ACK,45,0,0,529,INT0@39x4,1,0,528,Icarus+Verilator
+short_sleep_0_t80,139,INT0@80x3,MAIN+ISR+STACK,SHORT_ACK,86,0,0,529,INT0@80x4,1,0,528,Icarus+Verilator
+short_run_1_t10,101,INT1@10x1,MAIN+ISR+STACK,SHORT_ACK,14,0,0,529,INT1@10x2,0,1,528,Icarus+Verilator
+short_run_1_t15,101,INT1@15x1,MAIN+ISR+STACK,SHORT_ACK,19,0,0,529,INT1@15x2,0,1,528,Icarus+Verilator
+short_run_1_t27,101,INT1@27x1,MAIN+ISR+STACK,SHORT_ACK,31,0,0,529,INT1@27x2,0,1,528,Icarus+Verilator
+short_run_1_t37,101,INT1@37x1,MAIN+ISR+STACK,SHORT_ACK,41,0,0,529,INT1@37x2,0,1,528,Icarus+Verilator
+short_sleep_1_t10,101,INT1@10x3,MAIN+ISR+STACK,SHORT_ACK,16,0,0,529,INT1@10x4,0,1,528,Icarus+Verilator
+short_sleep_1_t16,101,INT1@16x3,MAIN+ISR+STACK,SHORT_ACK,22,0,0,529,INT1@16x4,0,1,528,Icarus+Verilator
+short_sleep_1_t39,101,INT1@39x3,MAIN+ISR+STACK,SHORT_ACK,45,0,0,529,INT1@39x4,0,1,528,Icarus+Verilator
+short_sleep_1_t80,139,INT1@80x3,MAIN+ISR+STACK,SHORT_ACK,86,0,0,529,INT1@80x4,0,1,528,Icarus+Verilator
+priority_t25,101,INT0@22x3 INT1@25x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t26,101,INT0@22x3 INT1@26x1,ISR,SOURCE_CHANGE,29,2,0,528,INT0@22x3 INT1@32x1,1,1,528,Icarus+Verilator
+priority_t27,101,INT0@22x3 INT1@27x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t28,101,INT0@22x3 INT1@28x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t29,101,INT0@22x3 INT1@29x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t30,101,INT0@22x3 INT1@30x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t31,101,INT0@22x3 INT1@31x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t32,101,INT0@22x3 INT1@32x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t33,101,INT0@22x3 INT1@33x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t34,101,INT0@22x3 INT1@34x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t35,101,INT0@22x3 INT1@35x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t36,101,INT0@22x3 INT1@36x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t37,101,INT0@22x3 INT1@37x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t38,101,INT0@22x3 INT1@38x1,MAIN+STACK,RETI_OVERLAP,41,1,1,3,INT0@22x3 INT1@44x1,1,1,528,Icarus+Verilator
+priority_t39,101,INT0@22x3 INT1@39x1,MAIN+STACK,RETI_OVERLAP,42,1,1,3,INT0@22x3 INT1@44x1,1,1,528,Icarus+Verilator
+priority_t40,101,INT0@22x3 INT1@40x1,MAIN,RETI_OVERLAP,43,1,1,530,INT0@22x3 INT1@44x1,1,1,528,Icarus+Verilator
+priority_t41,101,INT0@22x3 INT1@41x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t42,101,INT0@22x3 INT1@42x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t43,101,INT0@22x3 INT1@43x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t44,101,INT0@22x3 INT1@44x1,OK,,,1,1,528,,,,,Icarus+Verilator
+priority_t45,102,INT0@22x3 INT1@45x1,OK,,,1,1,528,,,,,Icarus+Verilator

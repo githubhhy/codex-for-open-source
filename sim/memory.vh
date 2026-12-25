@@ -97,12 +97,12 @@ always @(posedge core_clk) begin
   sel0_d <= !rst_n || sel0;
   sel1_d <= !rst_n || sel1;
   if ((en0 || butterfly) && !internal0) begin
-    if (we0) dm0[a0] <= w0;
-    ext0 <= we0 ? w0 : dm0[a0];
+    if (we0) begin dm0[a0] <= w0; valid0[a0] <= 1; end
+    ext0 <= we0 ? w0 : (valid0[a0] ? dm0[a0] : 24'd0);
   end
   if ((en1 || butterfly) && !internal1) begin
-    if (we1) dm1[a1] <= w1;
-    ext1 <= we1 ? w1 : dm1[a1];
+    if (we1) begin dm1[a1] <= w1; valid1[a1] <= 1; end
+    ext1 <= we1 ? w1 : (valid1[a1] ? dm1[a1] : 24'd0);
   end
   ext0_d <= ext0;
   ext1_d <= ext1;
@@ -117,24 +117,24 @@ assign instruction = fetch ? pm_bus : NOP;
 task dump_banks;
   integer fd, k;
   begin
-    fd = $fopen("banks.hex","w");
+    fd = $fopen("banks.bin","w");
     if (!fd) $finish;
 `ifdef ASIP_FAST
-    for(k=0;k<1536;k=k+1) $fdisplay(fd,"%h",dm0[k]);
-    for(k=0;k<1536;k=k+1) $fdisplay(fd,"%h",dm1[k]);
+    for(k=0;k<1536;k=k+1) $fdisplay(fd,"%b",dm0[k]);
+    for(k=0;k<1536;k=k+1) $fdisplay(fd,"%b",dm1[k]);
 `else
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm02kx24.dm0.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm02kx24.dm1.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm02kx24.dm2.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm02kx24.dm3.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm02kx24.dm4.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm02kx24.dm5.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm12kx24.dm0.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm12kx24.dm1.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm12kx24.dm2.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm12kx24.dm3.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm12kx24.dm4.mem_array[k]);
-    for(k=0;k<256;k=k+1) $fdisplay(fd,"%h",mem.dm12kx24.dm5.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm02kx24.dm0.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm02kx24.dm1.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm02kx24.dm2.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm02kx24.dm3.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm02kx24.dm4.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm02kx24.dm5.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm12kx24.dm0.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm12kx24.dm1.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm12kx24.dm2.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm12kx24.dm3.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm12kx24.dm4.mem_array[k]);
+    for(k=0;k<256;k=k+1) $fdisplay(fd,"%b",mem.dm12kx24.dm5.mem_array[k]);
 `endif
     $fclose(fd);
     $display("DUMP");
@@ -161,8 +161,8 @@ end
 
 task report_memory;
   begin
-    if (log0) $display("M 0 %b %h %h",write0,addr0,write0 ? bus0 : q0);
-    if (log1) $display("M 1 %b %h %h",write1,addr1,write1 ? bus1 : q1);
-    $display("P %h %h %h %h %h %b",pm_bus,q0,q1,delayed0,delayed1,mem_en);
+    if (log0) $display("M 0 %b %h %b",write0,addr0,write0 ? bus0 : q0);
+    if (log1) $display("M 1 %b %h %b",write1,addr1,write1 ? bus1 : q1);
+    $display("P %h %b %b %b %b %b",pm_bus,q0,q1,delayed0,delayed1,mem_en);
   end
 endtask

@@ -8,6 +8,51 @@ from sim.assembler import assemble
 from sim.engine import Simulation, NAMES, MODES
 
 
+def run_interrupts(program, args):
+    from sim.interrupts import Pulse, simulate
+    original, other = simulate(program, [Pulse.parse(p) for p in args.irq], args.limit,
+                               replay=args.irq_replay, guard=args.irq_guard)
+    selected = "guarded" if args.irq_guard else "original"
+    output = {"mode": "dsp_top", "selected": selected, "replay": None, "guarded": None}
+    comparison = ("guarded", "模拟器保护（相同引脚）") if args.irq_guard else ("replay", "调整输入对照")
+    for key, label, run in (("original", "原始输入", original), (*comparison, other)):
+        if not run:
+            continue
+        output[key] = run.summary()
+        print(label, *run.pulses, flush=True)
+        if args.trace:
+            for f in run.frames:
+                print(f"CLK {f.clk:6} PC={f.pc:04X} IR={f.ir:08X} EDGE={f.edge} "
+                      f"PINS={f.pins:02X} REQ={f.req} ACK={f.ack} CLR={f.clear} "
+                      f"VEC={f.vector:04X} SP={f.sp:04X} DM1={f.dm}/{f.addr:04X}/{f.data:06X}"
+                      + (f" GUARD={f.guard}" if key == "guarded" else ""))
+            output[key]["trace"] = [f._asdict() for f in run.frames]
+        for issue in run.issues:
+            print(f"{label} · CLK {issue.clk} · 向量 {issue.vector:04X} · {issue.code} · "
+                  f"{issue.message}", file=sys.stderr)
+        activity = output[key]["activity"]
+        if key == "guarded":
+            print("返回清理期间暂存请求的拍号", activity["deferred"])
+            print("应答开始时保持已撤销请求的拍号", activity["retained"])
+        for name, pin in activity["pins"].items():
+            print(f"{name} · 有效段 {len(pin['starts'])} · 应答段 {pin['acks']} · "
+                  f"压栈 {pin['pushes']} · 向量取指 {pin['vector_fetches']} · 配对返回 {pin['returns']}")
+        for note in activity["notes"]:
+            print(f"{label} · {note['code']} · {note['message']}", file=sys.stderr)
+        print(f"外部时钟 {args.limit} 拍 · 内核 {output[key]['core_edges']} 拍 · "
+              f"检测到 {len(run.issues)} 项中断风险")
+        print("  ".join(f"{k}={v}" for k, v in output[key]["registers"].items()))
+    if args.irq_replay and original.issues and not other:
+        print("没有可用的单次对照激励，保留原始结果。", file=sys.stderr)
+    if args.json:
+        args.json.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf8")
+    if output[selected]["issues"]:
+        return 1
+    if args.irq_guard and output[selected]["activity"]["window_open"]:
+        return 2
+    return 0
+
+
 def run():
     parser = argparse.ArgumentParser(description="ASIP DSP 汇编与 RTL 仿真")
     parser.add_argument("file", nargs="?", type=Path, help="UTF-8 汇编文件，省略时打开图形界面")
@@ -20,7 +65,18 @@ def run():
     parser.add_argument("--x-dm", action="store_true", help="未初始化的 DM 保留未知值 X")
     parser.add_argument("--limit", type=int, default=10000, help="周期上限")
     parser.add_argument("--json", type=Path, help="保存寄存器与 DM 快照")
+    parser.add_argument("--irq", action="append", metavar="INT0@22x3",
+                        help="在原版顶层注入外部中断，可重复指定。拍数由 --limit 决定")
+    irq_options = parser.add_mutually_exclusive_group()
+    irq_options.add_argument("--irq-replay", action="store_true", help="检测到单个风险时另用调整后的输入试跑")
+    irq_options.add_argument("--irq-guard", action="store_true", help="另跑单引脚保护仿真，保持应答握手并保护返回过程，按保护结果退出")
     args = parser.parse_args()
+    if args.irq_replay and not args.irq:
+        parser.error("--irq-replay 需要 --irq")
+    if args.irq_guard and not args.irq:
+        parser.error("--irq-guard 需要 --irq")
+    if args.irq and (args.gui or not args.file or args.assemble_only or args.memory != "macro" or args.x_dm):
+        parser.error("--irq 需要命令行汇编文件和默认宏存储器，不支持 GUI、仅汇编或未初始化 DM")
     if args.gui or args.file is None:
         from sim.gui import launch
         launch(args.file, args.memory, args.x_dm)
@@ -30,7 +86,12 @@ def run():
     for output in (args.hex, args.json):
         if output and output.resolve() == args.file.resolve():
             parser.error("输出文件不能覆盖源文件")
-    program = assemble(args.file.read_text("utf-8-sig"))
+    source = args.file.read_text("utf-8-sig")
+    program = assemble(source)
+    if program.padding:
+        print(f"自动调度 · 已插入 {sum(program.padding.values())} 条 NOP · 已重算标签地址", file=sys.stderr)
+        for line, count in sorted(program.padding.items()):
+            print(f"第 {line} 行前增加 {count} 条 NOP", file=sys.stderr)
     for warning in program.warnings:
         print(warning, file=sys.stderr)
     if args.hex:
@@ -38,6 +99,8 @@ def run():
     if args.assemble_only:
         print(program.hex(), end="")
         return 0
+    if args.irq:
+        return run_interrupts(program, args)
     with Simulation(program, args.memory, args.x_dm) as sim:
         previous = sim.frame
         for frame in sim.run(args.limit):
@@ -49,10 +112,18 @@ def run():
         if args.memory == "compare" and not sim.reason:
             sim.verify_dm()
         regs = dict(zip(NAMES, sim.frame.values))
+        risks = list(sim.pipeline_risks.values())
+        for risk in risks:
+            if risk["producer"] + risk["distance"] != risk["consumer"]:
+                print(f"执行路径 · CLK {risk['first_cycle']} · {risk['code']} · "
+                      f"PC {risk['producer']:04X} → {risk['consumer']:04X} · "
+                      f"相距 {risk['distance']} 拍，共 {risk['count']} 次 · {risk['message']}", file=sys.stderr)
         state = {"cycles": sim.frame.cycle, "status": sim.reason or "达到周期上限",
+                 "pipeline_risks": risks,
                  "memory": args.memory, "uninitialized_dm": "X" if args.x_dm else "0",
                  "fetch": sim.frame.fetch, "decode": sim.frame.pc, "registers": regs,
                  "dm": [{f"{a:04X}": v for a, v in sorted(bank.items())} for bank in sim.dm]}
+        state["schedule"] = {"added_nops": sum(program.padding.values()), "before_line": program.padding}
         if args.json:
             args.json.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf8")
         print(f"{state['status']} · {sim.frame.cycle} 周期 · {MODES[args.memory]}"

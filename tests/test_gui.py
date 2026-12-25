@@ -1,6 +1,7 @@
 """Exercise real Tk callbacks against the RTL without showing a desktop window."""
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 from sim.gui import Debugger, EXAMPLES, fmt
 
 
@@ -12,6 +13,10 @@ class TestUI(unittest.TestCase):
         self.assertEqual(fmt("XXX0", "有符号"), "XXX0")
 
     def test_interactive_session(self):
+        # A compiler failure must not leave a hidden modal dialog blocking CI.
+        dialog = patch("sim.gui.messagebox.showerror", side_effect=lambda title, msg: self.fail(f"{title} · {msg}"))
+        dialog.start()
+        self.addCleanup(dialog.stop)
         try:
             root = tk.Tk()
         except tk.TclError as exc:

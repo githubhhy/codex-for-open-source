@@ -1,0 +1,118 @@
+entry,instruction,expected,status
+add_1,"add r3,r1,r2","{'FL0': 2, 'R3': 16777190}",PASS
+add_2,"add r3,r1,3","{'FL0': 2, 'R3': 16777190}",PASS
+adds_1,"adds r3,r1,r2","{'FL0': 2, 'R3': 16777190}",PASS
+adds_2,"adds r3,r1,3","{'FL0': 2, 'R3': 16777190}",PASS
+addc_1,"addc r3,r1,r2","{'FL0': 2, 'R3': 16777191}",PASS
+addc_2,"addc r3,r1,3","{'FL0': 2, 'R3': 16777191}",PASS
+addn_1,"addn r3,r1,r2","{'FL0': 4, 'R3': 16777190}",PASS
+addn_2,"addn r3,r1,3","{'FL0': 4, 'R3': 16777190}",PASS
+sub_1,"sub r3,r2,r1","{'FL0': 0, 'R3': 32}",PASS
+sub_2,"sub r3,3,r1","{'FL0': 0, 'R3': 32}",PASS
+subs_1,"subs r3,r2,r1","{'FL0': 0, 'R3': 32}",PASS
+subs_2,"subs r3,3,r1","{'FL0': 0, 'R3': 32}",PASS
+subc_1,"subc r3,r2,r1","{'FL0': 0, 'R3': 32}",PASS
+subc_2,"subc r3,3,r1","{'FL0': 0, 'R3': 32}",PASS
+subn_1,"subn r3,r2,r1","{'FL0': 4, 'R3': 32}",PASS
+subn_2,"subn r3,3,r1","{'FL0': 4, 'R3': 32}",PASS
+cmp_1,"cmp r1,r2",{'FL0': 0},PASS
+cmp_2,"cmp r1,3",{'FL0': 0},PASS
+max_1,"max r3,r1,r2","{'FL0': 4, 'R3': 3}",PASS
+max_2,"max r3,r1,3","{'FL0': 4, 'R3': 3}",PASS
+min_1,"min r3,r1,r2","{'FL0': 4, 'R3': 16777187}",PASS
+min_2,"min r3,r1,3","{'FL0': 4, 'R3': 16777187}",PASS
+and_1,"and r3,r1,r2","{'FL0': 0, 'R3': 3}",PASS
+and_2,"and r3,r1,3","{'FL0': 0, 'R3': 3}",PASS
+andn_1,"andn r3,r1,r2","{'FL0': 4, 'R3': 3}",PASS
+andn_2,"andn r3,r1,3","{'FL0': 4, 'R3': 3}",PASS
+or_1,"or r3,r1,r2","{'FL0': 2, 'R3': 16777187}",PASS
+or_2,"or r3,r1,3","{'FL0': 2, 'R3': 16777187}",PASS
+orn_1,"orn r3,r1,r2","{'FL0': 4, 'R3': 16777187}",PASS
+orn_2,"orn r3,r1,3","{'FL0': 4, 'R3': 16777187}",PASS
+xor_1,"xor r3,r1,r2","{'FL0': 2, 'R3': 16777184}",PASS
+xor_2,"xor r3,r1,3","{'FL0': 2, 'R3': 16777184}",PASS
+xorn_1,"xorn r3,r1,r2","{'FL0': 4, 'R3': 16777184}",PASS
+xorn_2,"xorn r3,r1,3","{'FL0': 4, 'R3': 16777184}",PASS
+asr_1,"asr r3,r1,r2","{'FL0': 2, 'R3': 16777212}",PASS
+asr_2,"asr r3,r1,3","{'FL0': 2, 'R3': 16777212}",PASS
+asl_1,"asl r3,r1,r2","{'FL0': 6, 'R3': 16776984}",PASS
+asl_2,"asl r3,r1,3","{'FL0': 6, 'R3': 16776984}",PASS
+lsr_1,"lsr r3,r1,r2","{'FL0': 0, 'R3': 2097148}",PASS
+lsr_2,"lsr r3,r1,3","{'FL0': 0, 'R3': 2097148}",PASS
+lsl_1,"lsl r3,r1,r2","{'FL0': 6, 'R3': 16776984}",PASS
+lsl_2,"lsl r3,r1,3","{'FL0': 6, 'R3': 16776984}",PASS
+ror_1,"ror r3,r1,r2","{'FL0': 0, 'R3': 8388604}",PASS
+ror_2,"ror r3,r1,3","{'FL0': 0, 'R3': 8388604}",PASS
+rol_1,"rol r3,r1,r2","{'FL0': 6, 'R3': 16776991}",PASS
+rol_2,"rol r3,r1,3","{'FL0': 6, 'R3': 16776991}",PASS
+rcr_1,"rcr r3,r1,r2","{'FL0': 2, 'R3': 16777212}",PASS
+rcr_2,"rcr r3,r1,3","{'FL0': 2, 'R3': 16777212}",PASS
+rcl_1,"rcl r3,r1,r2","{'FL0': 6, 'R3': 16776991}",PASS
+rcl_2,"rcl r3,r1,3","{'FL0': 6, 'R3': 16776991}",PASS
+move_1,"move r3,ar0",{'R3': 27},PASS
+move_2,"move ar2,r1",{'AR2': 42},PASS
+move_3,"move.s7 r3,acr0",{'R3': -7},PASS
+move_4,"move acr1.h,r1",{'ACR1': 83886080},PASS
+set_1,"set r31,-1",{'R31': -1},PASS
+set_2,"set ar1,65535",{'AR1': 65535},PASS
+ld,"ld r3,dm0(10)",{'R3': -5},PASS
+st,"st dm1(9),r1",{'DM1[9]': 123},PASS
+dblld,"dblld r1,dm0(ar2++),r2,dm1(ar3++)","{'R1': -3, 'R2': 17, 'AR2': 1, 'AR3': 1}",PASS
+dblst,"dblst dm0(ar2++),r1,dm1(ar3++),r2","{'DM0[0]': -3, 'DM1[0]': 17, 'AR2': 1, 'AR3': 1}",PASS
+abs,"abs r3,r1",{'R3': 55},PASS
+led_1,"led0 r3,r1",{'R3': 20},PASS
+led_2,"led1 r3,r1",{'R3': 20},PASS
+led_3,"ledx r3,r1",{'R3': 20},PASS
+andf,andf 5,{'FL0': 5},PASS
+orf,orf 3,{'FL0': 7},PASS
+xorf,xorf 5,{'FL0': 2},PASS
+setb,"setb ar0,3",{'AR0': 10},PASS
+clrb,"clrb ar0,3",{'AR0': 2},PASS
+nop,nop,"{'R1': -12, 'FL0': 0}",PASS
+addl_1,"addl acr2,acr0,acr1",{'ACR2': 117440510},PASS
+subl_1,"subl acr2,acr0,acr1",{'ACR2': 117440514},PASS
+cmpl_1,"cmpl acr1,acr1","{'FL0': 16, 'ACR1': -2}",PASS
+addl_2,"addl acr2,acr0,r2.h",{'ACR2': 167772160},PASS
+subl_2,"subl acr2,acr0,r2.h",{'ACR2': 67108864},PASS
+cmpl_2,"cmpl acr1,r2.h","{'FL0': 32, 'ACR1': -2}",PASS
+addl_3,"addl acr2,acr0,r2.l",{'ACR2': 117440515},PASS
+subl_3,"subl acr2,acr0,r2.l",{'ACR2': 117440509},PASS
+cmpl_3,"cmpl acr1,r2.l","{'FL0': 32, 'ACR1': -2}",PASS
+addl_4,"addl acr2,acr0,r2:r1",{'ACR2': 167772167},PASS
+subl_4,"subl acr2,acr0,r2:r1",{'ACR2': 67108857},PASS
+cmpl_4,"cmpl acr1,r2:r1","{'FL0': 32, 'ACR1': -2}",PASS
+absl_1,"absl acr2,acr1",{'ACR2': 2},PASS
+absl_2,"absl acr2,r3.h",{'ACR2': 33554432},PASS
+negl_1,"negl acr2,acr0",{'ACR2': -117440512},PASS
+negl_2,"negl acr2,r2.l",{'ACR2': -3},PASS
+movel_1,"movel acr2,r3:r1",{'ACR2': -33554425},PASS
+movel_2,"movel acr2,r3.l",{'ACR2': -2},PASS
+postop,"postop.s1 acr2,acr0",{'ACR2': 234881024},PASS
+clr,clr acr0,"{'ACR0': 0, 'FL0': 16}",PASS
+addl_5,"addl r4,acr0,r2.h",{'R4': 10},PASS
+addl_6,"addl r4,acr0,r3.l",{'R4': 6},PASS
+subl_5,"subl r4,r2.h,acr0",{'R4': -4},PASS
+addlst_1,"addlst r4,r2.h,acr0,dm0(ar2++),r1","{'R4': 10, 'DM0[0]': 7, 'AR2': 1}",PASS
+sublst_1,"sublst r4,r2.h,acr0,dm0(ar2++),r1","{'R4': -4, 'DM0[0]': 7, 'AR2': 1}",PASS
+sublst_2,"sublst r4,r2.l,acr0,dm0(ar2++),r1","{'R4': -7, 'DM0[0]': 7, 'AR2': 1}",PASS
+mul,"mul acr1,r1,r3",{'ACR1': -14},PASS
+mac,"mac acr1,r1,r3",{'ACR1': -16},PASS
+mdm,"mdm acr1,r1,r3",{'ACR1': 12},PASS
+mulld,"mulld acr1,r1,r2,r4,dm0(ar2++)","{'ACR1': 21, 'R4': 15, 'AR2': 1}",PASS
+macld,"macld acr1,r1,r2,r4,dm0(ar2++)","{'ACR1': 19, 'R4': 15, 'AR2': 1}",PASS
+muldblld,"muldblld acr2,r1,r2,r4,r5","{'ACR2': 21, 'R4': 6, 'R5': 8, 'AR0': 1, 'AR1': 1}",PASS
+conv,"conv acr1,dm0(ar0++),dm1(ar1++)","{'ACR1': 46, 'AR0': 1, 'AR1': 1}",PASS
+rep,"rep 2,r1","{'R2': 4, 'R3': 8, 'LOOPN': 0}",PASS
+jump_1,jmp r1,"{'R2': 0, 'R3': 9}",PASS
+call_1,call r1,"{'R2': 0, 'R3': 9, 'SP': 33, 'DM1[32]': 6}",PASS
+jump_2,jmp dest,"{'R2': 0, 'R3': 9}",PASS
+call_2,call dest,"{'R2': 0, 'R3': 9, 'SP': 33, 'DM1[32]': 6}",PASS
+ret,ret,"{'R2': 0, 'R3': 9, 'SP': 32}",PASS
+reti,reti,"{'R2': 0, 'R3': 9, 'SP': 32}",PASS
+sleep_1,sleep,"{'R3': 0, 'MEM_EN': 0}",PASS
+sleep_2,sleep 17,"{'R3': 8, 'MEM_EN': 1}",PASS
+butterfly,"butterfly.s7 4,4","{'DM0[0]': 12, 'DM0[1]': 8, 'DM1[0]': 24, 'DM1[1]': 16}",PASS
+acc1_1,"sqrt r3,r0:r1",{'R3': 278528},PASS
+acc1_2,"sqrt acr2,r0:r1",{'ACR2': 32768},PASS
+acc1_3,"sqrt r3,acr0",{'R3': 278528},PASS
+acc1_4,"sqrt acr2,acr0",{'ACR2': 32768},PASS

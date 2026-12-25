@@ -1,0 +1,71 @@
+pair,gap,expected,observed,status
+LD-ADD,0,{'R2': 20},{'R2': 20},PASS
+LD-ADD,1,{'R2': 20},{'R2': 20},PASS
+LD-ADD,2,{'R2': 20},{'R2': 20},PASS
+LD-ADD,3,{'R2': 20},{'R2': 20},PASS
+LD-ADD,4,{'R2': 20},{'R2': 20},PASS
+LD-ADD,5,{'R2': 20},{'R2': 20},PASS
+LD-ADD,6,{'R2': 20},{'R2': 20},PASS
+ADD-ST,0,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+ADD-ST,1,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+ADD-ST,2,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+ADD-ST,3,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+ADD-ST,4,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+ADD-ST,5,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+ADD-ST,6,{'DM0[1]': 13},{'DM0[1]': 13},PASS
+MAC-MOVE,0,{'R3': 63},{'R3': 63},PASS
+MAC-MOVE,1,{'R3': 63},{'R3': 63},PASS
+MAC-MOVE,2,{'R3': 63},{'R3': 63},PASS
+MAC-MOVE,3,{'R3': 63},{'R3': 63},PASS
+MAC-MOVE,4,{'R3': 63},{'R3': 63},PASS
+MAC-MOVE,5,{'R3': 63},{'R3': 63},PASS
+MAC-MOVE,6,{'R3': 63},{'R3': 63},PASS
+MOVE-ST,0,{'DM0[1]': 63},{'DM0[1]': 0},HAZARD
+MOVE-ST,1,{'DM0[1]': 63},{'DM0[1]': 63},PASS
+MOVE-ST,2,{'DM0[1]': 63},{'DM0[1]': 63},PASS
+MOVE-ST,3,{'DM0[1]': 63},{'DM0[1]': 63},PASS
+MOVE-ST,4,{'DM0[1]': 63},{'DM0[1]': 63},PASS
+MOVE-ST,5,{'DM0[1]': 63},{'DM0[1]': 63},PASS
+MOVE-ST,6,{'DM0[1]': 63},{'DM0[1]': 63},PASS
+ADD-JMP,0,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+ADD-JMP,1,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+ADD-JMP,2,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+ADD-JMP,3,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+ADD-JMP,4,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+ADD-JMP,5,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+ADD-JMP,6,"{'R2': 0, 'R3': 7}","{'R2': 0, 'R3': 7}",PASS
+REP-JMP,0,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+REP-JMP,1,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+REP-JMP,2,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+REP-JMP,3,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+REP-JMP,4,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+REP-JMP,5,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+REP-JMP,6,"{'R2': 6, 'R3': 3}","{'R2': 6, 'R3': 3}",PASS
+DBLLD-DBLST,0,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+DBLLD-DBLST,1,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+DBLLD-DBLST,2,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+DBLLD-DBLST,3,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+DBLLD-DBLST,4,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+DBLLD-DBLST,5,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+DBLLD-DBLST,6,"{'DM0[1]': 13, 'DM1[1]': 5}","{'DM0[1]': 13, 'DM1[1]': 5}",PASS
+BUTTERFLY-LD,0,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 10, 'DM0[0]': 12, 'DM1[1]': 16}",HAZARD
+BUTTERFLY-LD,1,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 10, 'DM0[0]': 12, 'DM1[1]': 16}",HAZARD
+BUTTERFLY-LD,2,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}",PASS
+BUTTERFLY-LD,3,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 8, 'DM0[0]': 12, 'DM1[1]': 16}",HAZARD
+BUTTERFLY-LD,4,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}",PASS
+BUTTERFLY-LD,5,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}",PASS
+BUTTERFLY-LD,6,"{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}","{'R3': 12, 'DM0[0]': 12, 'DM1[1]': 16}",PASS
+STP-CONV,0,"{'AR0': 1, 'AR1': 1}","{'AR0': 0, 'AR1': 0}",HAZARD
+STP-CONV,1,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-CONV,2,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-CONV,3,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-CONV,4,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-CONV,5,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-CONV,6,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-DBLLD,0,"{'AR0': 1, 'AR1': 1}","{'AR0': 0, 'AR1': 0}",HAZARD
+STP-DBLLD,1,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-DBLLD,2,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-DBLLD,3,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-DBLLD,4,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-DBLLD,5,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS
+STP-DBLLD,6,"{'AR0': 1, 'AR1': 1}","{'AR0': 1, 'AR1': 1}",PASS

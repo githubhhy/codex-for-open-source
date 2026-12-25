@@ -5,6 +5,8 @@ module bridge;
   reg [31:0] pm[0:1407];
   wire [31:0] instruction;
   reg [23:0] dm0[0:65535], dm1[0:65535];
+  // External RAM uses a validity mask to avoid clearing 128K words on reset.
+  reg [65535:0] valid0, valid1;
   wire [23:0] q0, q1, delayed0, delayed1;
   reg [15:0] peripheral[0:31];
   wire [15:0] pc, a0, a1, sd;
@@ -52,29 +54,48 @@ module bridge;
   task tick;
     begin #5 clk = 1; #5 clk = 0; #1; end
   endtask
+  // Pack in display order. One write for all 68 registers on the common
+  // all-known path. Binary fallback keeps partial X/Z nibbles lossless.
+  wire [767:0] gprs;
+  wire [191:0] upper_sr;
+  genvar r;
+  generate
+    for (r=0;r<32;r=r+1) begin: pack_r
+      assign gprs[767-24*r -: 24] = cpu.register_file.theRF[r];
+    end
+    for (r=20;r<32;r=r+1) begin: pack_sr
+      assign upper_sr[16*(32-r)-1 -: 16] = peripheral[r];
+    end
+  endgenerate
+  wire [1503:0] registers = {
+    gprs, cpu.MAC.acr0_sig,cpu.MAC.acr1_sig,cpu.MAC.acr2_sig,cpu.MAC.acr3_sig,
+    cpu.agu.ar_rf[0],cpu.agu.ar_rf[1],cpu.agu.ar_rf[2],cpu.agu.ar_rf[3],cpu.agu.sp,
+    cpu.agu.btm.rf[0],cpu.agu.top.rf[0],cpu.agu.stp.rf[0],
+    cpu.agu.btm.rf[1],cpu.agu.top.rf[1],cpu.agu.stp.rf[1],
+    cpu.agu.bitrev_reg,cpu.ALU.spr_fl0_extra_store,cpu.mac_o_flags,cpu.alu_o_flags,peripheral[13],
+    cpu.loop_counter.loopn_reg,cpu.loop_counter.loopb_reg,cpu.loop_counter.loope_reg,peripheral[17],
+    cpu.MAC.acr0_sig[55:48],cpu.MAC.acr1_sig[55:48],
+    cpu.MAC.acr2_sig[55:48],cpu.MAC.acr3_sig[55:48],upper_sr
+  };
   task snapshot;
     begin
       report_memory;
       $write("S %h %h %b %b %h",pc,cpu.pm_addr_c2,cpu.nopmux_sel,sleep,cpu.pm_inst_bus);
-      for(i=0;i<32;i=i+1) $write(" %h",cpu.register_file.theRF[i]);
-      $write(" %h %h %h %h",cpu.MAC.acr0_sig,cpu.MAC.acr1_sig,cpu.MAC.acr2_sig,cpu.MAC.acr3_sig);
-      for(i=0;i<4;i=i+1) $write(" %h",cpu.agu.ar_rf[i]);
-      $write(" %h",cpu.agu.sp);
-      for(i=0;i<2;i=i+1) $write(" %h %h %h",cpu.agu.btm.rf[i],cpu.agu.top.rf[i],cpu.agu.stp.rf[i]);
-      $write(" %h %h %h",cpu.agu.bitrev_reg,{8'b0,cpu.mac_o_flags,cpu.alu_o_flags},peripheral[13]);
-      $write(" %h %h %h %h",cpu.loop_counter.loopn_reg,cpu.loop_counter.loopb_reg,cpu.loop_counter.loope_reg,peripheral[17]);
-      $write(" %h %h",{cpu.MAC.acr0_sig[55:48],cpu.MAC.acr1_sig[55:48]},
-                        {cpu.MAC.acr2_sig[55:48],cpu.MAC.acr3_sig[55:48]});
-      for(i=20;i<32;i=i+1) $write(" %h",peripheral[i]);
-      $display("");
+      if (^registers === 1'bx) $display(" B%b",registers);
+      else $display(" H%h",registers);
       $fflush();
     end
   endtask
 
   initial begin
     for(i=0;i<1408;i=i+1) pm[i]=NOP;
-    if (!$test$plusargs("x_dm"))
-      for(i=0;i<65536;i=i+1) begin dm0[i]=0; dm1[i]=0; end
+    valid0 = 0;
+    valid1 = 0;
+    if ($test$plusargs("x_dm")) begin
+      valid0 = {65536{1'b1}};
+      valid1 = {65536{1'b1}};
+    end else
+      for(i=0;i<1536;i=i+1) begin dm0[i]=0; dm1[i]=0; end
     for(i=0;i<32;i=i+1) peripheral[i]=0;
     #1 rst_n=0;
     repeat(3) tick;
@@ -85,8 +106,8 @@ module bridge;
     while ($fscanf(file,"%d %h %h",kind,addr,value)==3) begin
       case(kind)
         0: pm[addr]=value;
-        1: dm0[addr]=value;
-        2: dm1[addr]=value;
+        1: begin dm0[addr]=value; valid0[addr]=1; end
+        2: begin dm1[addr]=value; valid1[addr]=1; end
         3: cpu.register_file.theRF[addr]=value;
       endcase
     end
