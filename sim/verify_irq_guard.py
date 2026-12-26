@@ -77,6 +77,18 @@ def check_guard(case, raw, frames):
     }
     if not baseline["risk"]:
         checks["service count"] = (count, baseline["services"])
+    if case.level:
+        checks["level timing"] = (stats["edge_timing"], None)
+    else:
+        timing = stats["edge_timing"]
+        starts = [t for _, t, _ in case.pulses]
+        if starts[1] == starts[0]+1:
+            starts = starts[:1]
+        if not timing:
+            raise RuntimeError(f"{case.name} missing edge timing")
+        checks["timed edges"] = ([t for r in timing for t in (r["start"], *r["merged"])], starts)
+        checks["timed vectors"] = ([r["vector_clk"] for r in timing], [t+2 for t in acks])
+        checks["first latency"] = (timing[0]["latency"], 8 if case.sleep else 6)
     for name, (got, want) in checks.items():
         if got != want:
             raise RuntimeError(f"{case.name} · {name} · 实测 {got} · 预期 {want}")

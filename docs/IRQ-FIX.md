@@ -17,6 +17,10 @@ python -B -X utf8 asip.py examples/irq_sleep.asm --irq INT0@22x3 --limit 100 --i
 | SHORT_ACK | 一段应答开始时请求已撤销 | 若能唯一定位 INT0 或 INT1 的电平脉冲，将它延长 1 拍 |
 | SOURCE_CHANGE | 连续应答且请求有效时来源变化 | 将后来的脉冲推迟至检测拍之后 3 拍 |
 | RETI_OVERLAP | RETI 清除时或之前两个内核拍出现新请求 | 将后来的脉冲推迟至清除后 1 拍 |
+| BRANCH_OVERLAP | 请求在跳转或调用尚未结束时被采样，应答开始时仍有效 | 保留原始输入，可用单引脚保护对照 |
+| RET_OVERLAP | 普通 RET 尚未结束就采样了请求，应答开始时仍有效 | 同上 |
+| BUTTERFLY_OVERLAP | 采样请求时蝶形仍在占用地址生成单元，应答开始时请求仍有效 | 同上 |
+| REP_OVERLAP | 请求在 REP 控制状态尚未结束时被采样，应答开始时仍有效 | 保留原始输入，可用单引脚保护对照 |
 | VECTOR_MISS | 连续两拍应答后，DM1 在旧 SP 写入、SP 加一，但同拍取指地址不等于应答向量 | 保留现场，不推断替代激励 |
 
 对照按本机输入同步及仲裁延迟寻找来源，只尝试一次。多项风险、来源不明确、超出窗口或同源脉冲冲突时不试跑。对照是外部输入假设，不能说明原硬件已修复，也不能据此规定最小脉宽。过短的观察窗口可能遗漏后续风险。未报告上述风险不代表程序其余功能正确。
@@ -52,12 +56,12 @@ python -B -X utf8 asip.py examples/irq_sleep.asm --irq INT0@22x3 --limit 100 --i
 
 原版[取指状态机](../rtl_code/rtl/digital/asip/core/pc_fsm.v#L124)在新请求上升沿保存当前状态，优先于 RETI 的延迟清理。立即再次进入中断会保存返回过程中的 s13，下一次紧接的请求可能恢复到该状态，出现写栈却未取向量的现象。若持续电平恰在应答开始时撤销，还会出现短应答。
 
-指定 `--irq-guard` 后，先跑原版，再用同一程序、外部时钟和引脚激励重跑。测试台只根据有效内核时钟沿上的请求、来源、应答、服务状态和返回清理信号推进握手，在接口用 `force/release` 控制 `int_req` 和 `int_src`。PC、栈、控制器服务标志和寄存器结果均来自实际仿真。保护逻辑不读取原版运行结果、程序地址、用例名或预期寄存器值。该模式改变中断递送时序，仅用于模拟器功能验证。
+指定 `--irq-guard` 后，先跑原版，再用同一程序、外部时钟和引脚激励重跑。测试台根据有效内核时钟沿上的请求、来源、应答、服务状态、取指控制状态和返回清理信号推进握手，在接口用 `force/release` 控制 `int_req` 和 `int_src`。PC、栈、控制器服务标志和寄存器结果均来自实际仿真。保护逻辑不读取原版运行结果、程序地址、用例名或预期寄存器值。该模式改变中断递送时序，仅用于模拟器功能验证。
 
 | 轨迹 guard | 处理规则 |
 |---|---|
 | 0 直通 | 正常请求维持原信号。仅唤醒而未进入应答的脉冲不补发 |
-| 1 等待返回清理 | 请求与清理重叠时保存来源，等待清理完成和内核可用 |
+| 1 暂存 | 保存来源，等跳转、调用、普通返回或 REP 的控制状态结束，蝶形释放地址生成单元、返回清理完成且内核可用 |
 | 2 等待应答 | 递送暂存请求，保持来源直至内核开始应答 |
 | 3 完成握手 | 保持请求至内核实际采样到请求和应答同时有效。若首次应答刚开始时请求被撤销，也从直通进入该状态，使用内核已采样的来源 |
 | 4 服务中 | 控制器因电平撤销未置服务标志时，模拟器屏蔽同源重入，直到内核返回清理。此时已撤销的电平不重放，仍有效的电平重新仲裁 |
@@ -75,7 +79,68 @@ JSON 同时保留 `original` 与 `guarded`，`selected` 指明判定退出码的
 
 仅适用于单一外部中断源，可重复指定同一引脚，不能和 `--irq-replay` 合用。状态 4 会屏蔽共享请求线，不能用于内部中断并发或多源抢占。核对硬件行为时请使用原版轨迹。原始控制器及取指状态机的行为没有改变。
 
+## 中断打断跳转或硬件循环
+
+运行[带跳转表和两层子调用的示例](../examples/irq_flow.asm)。两条命令分别注入一次下降沿，每次运行都保留原版和保护轨迹。
+
+```powershell
+python -B -X utf8 asip.py examples/irq_flow.asm --irq INT0@18x1 --irq-guard --limit 115
+python -B -X utf8 asip.py examples/irq_flow.asm --irq INT0@21x1 --irq-guard --limit 115
+```
+
+| 引脚起点 | 诊断与采样拍 | 原版 R6 | 保护 R6 |
+|---|---|---:|---:|
+| 18 | BRANCH_OVERLAP，第 21 拍 | 655 | 384 |
+| 21 | REP_OVERLAP，第 24 拍 | 368 | 384 |
+
+两次原版均有向量取指、配对返回且 SP 恢复，单看握手无法发现计算偏差。预期值为 5 到 15 的和，加上五轮 16、17、18，最后加 19。中断服务程序对 R0、R1、R2 分别加 3、7、5，使用 DM1[255…257] 存放三个返回地址。
+
+`--trace` 中的 FLOW 对应 JSON 轨迹的 `flow`。测试台在取指控制器处于 s0 时采样译码控制，跳转或调用标为 1，REP 标为 2，普通 RET 标为 3，控制器回到 s0 后恢复为 0。RETI 由译码清除信号区分，仍按单独的清理时序检查。BF 对应 `butterfly`，独立记录蝶形占用状态。短应答只报告 SHORT_ACK。重叠诊断表示存在风险，即使计算结果正常也会触发原版退出码 1。
+
+暂存会增加服务延迟。长循环内的多个边沿可能合并，不能按每个引脚边沿都得到一次服务来推算时序。保护模式不保证多源抢占、任意循环或实时响应期限。
+
+## 蝶形访存与长循环连续请求
+
+运行[同一份程序](../examples/irq_resources.asm)，分别观察蝶形期间的单次中断和 32 轮 REP 中的三个边沿。
+
+```powershell
+python -B -X utf8 asip.py examples/irq_resources.asm --irq INT0@18x1 --irq-guard --limit 260
+python -B -X utf8 asip.py examples/irq_resources.asm --irq INT0@30x1 --irq INT0@37x1 --irq INT0@50x1 --irq-guard --limit 260 --json holds.json
+```
+
+第一组原版有应答，未观察到配对压栈。保护模式在第 21 拍暂存，第 26 拍递送，R1…4 依次为 12、8、24、16。第二组保护模式在第 33 拍暂存，第 156 拍递送。三个下降沿只对应一次服务，保留 EDGE_COALESCED 提示。两次保护轨迹最终 R6 均为 2075，SP 均恢复为 0x00FF。
+
+JSON 中 `activity.holds` 的 `start` 和 `offer` 为外部拍号，分别表示开始暂存及重新送出请求的时刻。`clocks` 统计等待期间观察到的内核拍数，`reasons` 列出开始暂存时的原因。若观察窗口在等待中结束，`offer` 为 null，等待时间仅统计到当前拍。保留原有 `activity.deferred` 起点列表。
+
+## 逐边沿响应时限
+
+以下两个示例的蝶形和累加工作量相同。仅改变 REP 的分段和轮数，使用相同的四个 INT0 下降沿。这里选用 34 拍演示自动验收，实际时限应由应用确定。
+
+```powershell
+python -B -X utf8 asip.py examples/irq_resources.asm --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260 --json long.json
+python -B -X utf8 asip.py examples/irq_segmented.asm --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260 --json split.json
+```
+
+| 保护仿真 | 向量取指拍号 | 自首个对应边沿起算的延迟 | 合并边沿拍号 | R0 / R6 / SP | 退出码 |
+|---|---|---|---|---|---:|
+| [一段 32 轮](../examples/irq_resources.asm) | 159 | 129 | 70、110、150 | 1 / 2075 / 255 | 1 |
+| [四段各 8 轮](../examples/irq_segmented.asm) | 63、76、118、162 | 33、6、8、12 | 无 | 4 / 2075 / 255 | 0 |
+
+分段版多用 15 个程序字，执行时多发出 3 条 REP。汇编器不会自动拆分循环。两次原版仿真都在 6 拍内取到每个向量，但发生 REP_OVERLAP，最终 R6 分别为 1471 和 2029。要分别核对响应时间、控制流风险和程序输出。
+
+`activity.edge_timing` 按一次配对服务记录一行。每行包含引脚 `pin`、首个有效边沿 `start`、合并的后续边沿拍号 `merged`、首次应答 `ack`、压栈且正确取向量的拍号 `vector_clk`、延迟 `latency` 和本次最后的标志清除信号拍号 `flag_clear`。延迟等于 `vector_clk - start`，包含停钟唤醒、同步、仲裁和暂存期间的外部时钟。相邻或重叠的有效段只有一个物理起点。
+
+在此顶层，引脚有效后两拍参与标志更新。[测试台](../tests/dsp_top_tb.v)在外部时钟沿前采集清除信号，轨迹中 FLAGS 和 FLAG_CLR 的 bit 5…0 分别对应 INT0…5。[中断控制器](../rtl_code/rtl/digital/asip/periph/interrupt.v)在置位和清除同时发生时优先置位。INT0、INT1 的两次自动清除中，新边沿赶上第一次仍可能在下一拍被清掉。赶上最后一次则可再次服务。INT2…5 的示例在服务程序中写一次 INT_FLAG 清除，若同拍出现新边沿，标志可能连续为 1，仍可再次服务。
+
+只对单引脚、已使能且保持边沿模式、向量取指与返回配对、清除时序可识别的完整轨迹给出时间。INT2…5 要求每次服务期间对该标志有一次写零。条件不满足时 `edge_timing` 为 null。指定 `--irq-deadline N` 后，JSON 增加 `deadline.clocks` 和 `deadline.passed`。逐边沿独立取指且延迟均不超过 N 拍时为 true，任一超时或合并为 false，不能判定为 null。选中轨迹有中断风险或明确未通过时退出 1，不能判定时退出 2，通过时退出 0。省略时限仍提供时间记录，保持原有退出规则。
+
 ## 验证
+
+运行 `python -B -X utf8 -m sim.verify_irq_latency --cross --report docs/irq-latency.csv`。在[180 组保护仿真](irq-latency.csv)中分别单独激励六路引脚，每个程序均执行 32 轮四条累加指令，预期 R6 为 1970。[验证脚本](../sim/verify_irq_latency.py)按指令数、分段和引脚时刻独立推算递送、应答、清除与合并边界，另用无中断轨迹核对压栈 PC。表中 max_latency 仅统计实际取到向量的各组首个边沿，需结合 merged 和 services 阅读。last_write 是首次写出完成标志 R7=77 的拍号。
+
+运行 `python -B -X utf8 -m sim.verify_irq_resources --cross --report docs/irq-resources.csv` 生成[逐组对照](irq-resources.csv)。original 中 MAIN 表示主程序逐次写回或完成标志异常，STACK 表示栈操作或最终 SP 异常，DATA 表示蝶形写地址、数据或读回异常，IRQ 表示服务状态、请求或清除次数异常。raw_services 与 guarded_services 是两次实际的服务计数，merged 是保护模式下引脚边沿数与服务次数之差，first_wait 仅记录第一次等待拍数。验证脚本独立检查已挂起时的边沿合并、服务期间到达的下一次请求和返回后再次触发的请求。
+
+运行 `python -B -X utf8 -m sim.verify_irq_flow --cross --report docs/irq-flow.csv`。在[176 组对照](irq-flow.csv)中，64 组未重叠，启用保护前后整段轨迹相同。重叠的 112 组中，100 组原版写回或结束标志偏离预期，12 组原版结果正常。保护模式全部通过。表中 original 判断每次 R6 写回和结束标志，finished 表示原版是否写出 R7=77，deferred 是延后拍数，resume 是保护模式返回地址，地址和值均为十进制。
 
 运行 `python -B -X utf8 -m sim.verify_irq_protocol --cross --report docs/irq-protocol.csv` 复核[独立程序测试](irq-protocol.csv)。可用 `--seed` 切换随机种子。测试生成 48 个程序，改变主程序地址、栈位置、中断优先级、服务程序长度和指令序列。先用一次正常中断确认保护模式与原版逐帧一致，再用实测返回时刻安排后续激励。期望服务次数由输入场景独立设定，逐条检查 R2、R3 写回，核对 R4、R5 服务结果、向量、栈及配对返回。运行时保护逻辑不访问测试生成器。
 

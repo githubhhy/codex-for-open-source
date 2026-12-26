@@ -1,5 +1,7 @@
 # ASIP DSP 汇编与仿真
 
+**[第三天工作记录 · 2026-12-26](docs/WORKLOG-2026-12-26.md)**　已支持汇编、单步调试和命令行中断对照，106 项单元测试通过。当前运行依赖配套 RTL，产品程序尚待验收。工作记录中可查看分段前后的中断响应时间和下一步计划。
+
 [正确性验证进度与复验命令](docs/PROGRESS.md)汇总跨仿真器、指令功能、流水线、随机长测、定点 DSP 和中断唤醒的结果与边界。
 
 **首次接手请先读[环境与基线](docs/WORKLOG-2026-12-23.md)和[跨仿真器配置记录](docs/WORKLOG-2026-12-24.md)。** 仓库不包含 `rtl_code/`。请从项目负责人处取得配套文件，按交接文档放在仓库根目录。仅汇编也需要其中的指令和寄存器定义。手册中指向 RTL 的链接在本地补齐文件后可用。
@@ -57,6 +59,10 @@ python asip.py examples/02_dot_product.asm --hex program.hex --json state.json
 python asip.py examples/03_call.asm --assemble-only --hex call.hex
 python asip.py examples/04_flags.asm --gui
 python asip.py examples/irq_sleep.asm --irq INT0@22x3 --limit 100 --irq-replay --json irq.json
+python asip.py examples/irq_dispatch.asm --irq INT0@32x1 --limit 100 --json dispatch.json
+python asip.py examples/irq_flow.asm --irq INT0@21x1 --irq-guard --limit 115
+python asip.py examples/irq_resources.asm --irq INT0@18x1 --irq-guard --limit 260
+python asip.py examples/irq_segmented.asm --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260
 python asip.py examples/irq_burst.asm --irq INT0@22x24 --limit 150 --irq-guard --json guard.json
 python -m unittest discover -s tests -v
 ```
@@ -80,14 +86,26 @@ python -B -X utf8 asip.py examples/writeback_hazard.asm --assemble-only --hex pr
 
 建议使用标签表达程序地址，例如 `.reg r19,entry`、`.dm1 72,resume`。如果插入间隔会破坏固定地址、超过容量、超出延迟槽或 REP 长度，或动态目标无法安全重定位，汇编器会报出源码行号。外部中断、程序运行中构造的地址和固定时序仍需按实际程序验证。详见[指令手册第 9 节](docs/ISA.md)。
 
+[中断与间接调用示例](examples/irq_dispatch.asm)用 `addn r5,r4,1` 计算子程序入口。汇编器自动补三拍，分别位于中断服务程序、主程序和间接调用目标。用上面的 `INT0@32x1` 命令运行后，检查 JSON 中的 `schedule.before_line` 和 `original.dm1`。中断返回到 0x008E，随后 CALL 进入 0x0096，RET 回到 0x0093。最终 R6 为 83，R7 为 70，SP 恢复为 0x0100。
+
 ### 命令行中断诊断和保护
 
 `--irq INT0@22x3` 从第 22 拍起使 INT0 有效 3 拍，可多次指定。该模式用原工程顶层和片内宏运行固定的外部时钟窗口，在 SLEEP 期间继续观察引脚，输出 R0…7、SP、中断配置和 DM1 访问。默认按原始轨迹判定，检测到风险返回 1，否则返回 0。`--irq-replay` 另跑调整引脚时序的对照，保留原退出码。
 
-单源外部中断可选 `--irq-guard`，与 `--irq-replay` 互斥。它保留原版结果，再用相同输入跑一次，在测试台保持已开始应答的请求，暂存与 RETI 清理重叠的请求，并在控制器未置服务标志时屏蔽重入直到返回。退出码按保护轨迹判定，有风险为 1，未完成为 2，正常结束为 0。保护会改变内核接收中断的时刻，验证原硬件行为时请使用默认模式。详见[中断示例、诊断与边界](docs/IRQ-FIX.md)。图形界面暂未接入这一模式。
+单源外部中断可选 `--irq-guard`，与 `--irq-replay` 互斥。它保留原版结果，再用相同输入跑一次，在测试台保持已开始应答的请求，暂存与跳转、调用、普通返回、REP、蝶形访存或 RETI 清理重叠的请求，并在控制器未置服务标志时屏蔽重入直到返回。退出码按保护轨迹判定，有风险为 1，未完成为 2，正常结束为 0。保护会改变内核接收中断的时刻，验证原硬件行为时请使用默认模式。详见[中断示例、诊断与边界](docs/IRQ-FIX.md)。图形界面暂未接入这一模式。
+
+[跳转表与中断示例](examples/irq_flow.asm)从 DM0[256] 加载跳转目标，服务程序包含两层 CALL。分别传入 `INT0@18x1` 和 `INT0@21x1`，可以观察到跳转和 REP 重叠风险。两次保护仿真均得到 R6=0x000180（384）并恢复 SP=0x00FF。跳转表的可重定位条件见[指令手册第 9.1 节](docs/ISA.md)。
+
+[蝶形与长循环示例](examples/irq_resources.asm)展示两种不同的处理。汇编器在蝶形后自动补两拍，避开非零立即数对 DM1 写地址的影响。若运行中恰遇中断，单引脚保护会等共享访存通路空闲再递送。JSON 的 `guarded.activity.holds` 记录每次等待的原因、起点、内核拍数和递送时刻。长循环可能使多个引脚边沿合并，需同时查看 `EDGE_COALESCED` 和实际服务次数。
+
+需要每个边沿都独立响应时，可对单引脚边沿触发程序加 `--irq-deadline N`，按引脚有效到正确向量取指的外部时钟拍数验收。超时或合并返回 1，无法配对或窗口未结束返回 2。已有中断风险仍优先返回 1。[分段循环示例](examples/irq_segmented.asm)把 32 轮 REP 拆为四段，以上四次激励在保护模式下分别用 33、6、8、12 拍响应。时限由使用者指定，省略时沿用默认退出规则。[判定方法与限制](docs/IRQ-FIX.md#逐边沿响应时限)
 
 ## 回归验证
 
+- 运行 `python -B -X utf8 -m sim.verify_irq_latency --cross`，核对[六路引脚与三种循环分段](docs/irq-latency.csv)下的响应拍数、清标志边界、合并次数与主程序结果。
+- 运行 `python -B -X utf8 -m sim.verify_irq_resources --cross`，对照 [246 组 CALL、RET、蝶形与长 REP 中断](docs/irq-resources.csv)，检查栈读写、蝶形数据、主程序逐次写回和中断服务次数。
+- 运行 `python -B -X utf8 -m sim.verify_irq_flow --cross`，逐拍核对间接跳转、REP 和服务程序嵌套调用，见 [176 组中断对照](docs/irq-flow.csv)。
+- 运行 `python -B -X utf8 -m sim.verify_layout --cross`，核对六路中断唤醒后通过寄存器跳转或调用的 [48 组混合布局](docs/layout.csv)。用 `--seed` 更换主程序位置、栈地址、间距和运算数据。
 - 运行 `python -B -X utf8 -m sim.verify_special --cross` 核对 SQRT、EXP、LOG2、RECIP 和 LEDL 的四种读写路径。见[指令说明第 8.1 节](docs/ISA.md)和[逐组精度记录](docs/special-functions.csv)。
 - 运行 `python -B -X utf8 -m sim.verify_mac_flags --cross` 验证 MAC 粘滞标志和 FL0 全宽读回。用 `--seed` 改变输入及标志初值。见[逐程序记录](docs/mac-flags.csv)及[标志说明](docs/ISA.md)。
 - 运行 `python -B -X utf8 -m sim.verify_irq_diagnostics --cross` 检查模拟器的风险提示和可选引脚输入对照。见[85 组实测结果](docs/irq-diagnostics.csv)。

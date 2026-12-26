@@ -5,13 +5,14 @@ from pathlib import Path
 import re
 import tempfile
 
+from .assembler import IRQ_VECTORS as VECTORS
 from .engine import TOOLS
 from .verify_top import compile_top, reference_trace
 
-VECTORS = (0x03, 0x13, 0x2B, 0x33, 0x43, 0x53)
 Frame = namedtuple("Frame", "clk pins edge fetch pc bubble ir sleep mem enable priority flags "
-                   "req src vector ack clear busy sp dm addr data r0 r1 r2 r3 r4 r5 r6 r7 guard",
-                   defaults=[0])
+                   "req src vector ack clear busy sp dm addr data r0 r1 r2 r3 r4 r5 r6 r7 flow butterfly flag_clear guard",
+                   defaults=[0, 0, 0, 0])
+FLOW_NAMES = {1: ("BRANCH", "跳转或调用"), 2: ("REP", "REP 循环"), 3: ("RET", "普通 RET 返回")}
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,10 @@ def capture_pins(work, command, image, pulses, limit, *, guard=False):
             if len(parts) != len(Frame._fields) - int(not guard):
                 raise ValueError("中断帧字段数不匹配")
             frame = Frame(int(parts[0]), *(int(x, 16) for x in parts[1:]))
+            if frame.flow not in range(4) or frame.butterfly not in (0, 1):
+                raise ValueError("无效的控制流状态")
+            if frame.flag_clear not in range(64):
+                raise RuntimeError("无效的中断标志清除信号")
             if frame.guard not in range(5):
                 raise ValueError("无效的中断保护状态")
         except (ValueError, IndexError, TypeError) as exc:
@@ -97,6 +102,16 @@ def diagnose(frames):
         if not f.edge:
             continue
         prev = frames[f.clk-1]
+        # A withdrawn request never commits an IRQ stack frame. Report the
+        # short handshake alone in that case, not a return-path hazard.
+        if f.ack and not prev.ack and f.req and prev.req:
+            if prev.flow:
+                kind, action = FLOW_NAMES[prev.flow]
+                issues.append(Issue(prev.clk, kind+"_OVERLAP", prev.vector,
+                                    f"{action}尚未完成就采样了中断，返回后可能漏执行或重复执行指令"))
+            if prev.butterfly:
+                issues.append(Issue(prev.clk, "BUTTERFLY_OVERLAP", prev.vector,
+                                    "蝶形运算仍占用地址生成单元，中断压栈和蝶形写回可能冲突"))
         if f.ack and not prev.ack and not f.req:
             issues.append(Issue(f.clk, "SHORT_ACK", prev.vector,
                                 "应答开始时请求已撤销，可能漏压栈并干扰主程序写回"))
@@ -121,11 +136,54 @@ def diagnose(frames):
     return issues
 
 
+def _edge_timing(frames, pin, ticks, responses):
+    """Associate physical edges with complete single-source services only.
+
+    The flag samples an edge two external clocks after the pin. INT0/1 have
+    two automatic clear strobes, INT2..5 need a firmware clear. A set on the
+    last clear survives for the next service even if the flag never fell.
+    """
+    mask = 0x20 >> pin
+    enabled = 0x8000 | (mask << 7)
+    arrivals = deque(ticks)
+    groups = []
+    for r in responses:
+        if r["vector"] != VECTORS[pin] or r["fetch"] != r["vector"] or r["clear"] is None:
+            return None
+        strobes = [t for t in range(r["push"], r["clear"]+1) if frames[t].flag_clear & mask]
+        if pin < 2:
+            if strobes != [r["push"], r["push"]+1]:
+                return None
+        elif len(strobes) != 1:
+            return None
+        boundary = strobes[-1]
+        if not arrivals or arrivals[0]+2 >= r["ack"]:
+            return None
+        start = arrivals.popleft()
+        if frames[start+1].flags & mask and not (groups and start+2 == groups[-1]["flag_clear"]):
+            return None
+        for t in range(start+2, boundary+1):
+            f = frames[t]
+            if f.enable & enabled != enabled or (pin < 2 and not f.priority & (1 << (2*pin))):
+                return None
+            if t < strobes[0] and (not f.flags & mask or (t > start+2 and f.flag_clear & mask)):
+                return None
+        merged = []
+        while arrivals and arrivals[0]+2 < boundary:
+            merged.append(arrivals.popleft())
+        renewed = bool(arrivals and arrivals[0]+2 == boundary)
+        if bool(frames[boundary].flags & mask) != renewed:
+            return None
+        groups.append(dict(pin=f"INT{pin}", start=start, merged=merged, ack=r["ack"],
+                           vector_clk=r["push"], latency=r["push"]-start, flag_clear=boundary))
+    return None if arrivals else groups
+
+
 def activity(frames):
     """Describe physical pin transitions and observed core events, not requested pulse counts."""
     starts = [[] for _ in VECTORS]
     active = deque(maxlen=3)
-    responses, stack = [], []
+    responses, stack, holds = [], [], []
     last_clear = None
     for f in frames[1:]:
         prev = frames[f.clk-1]
@@ -136,6 +194,17 @@ def activity(frames):
                     starts[pin].append(f.clk)
         if not f.edge:
             continue
+        if f.guard == 1 and prev.guard != 1:
+            reasons = [FLOW_NAMES[f.flow][0]] if f.flow else []
+            if f.butterfly:
+                reasons.append("BUTTERFLY")
+            if prev.clear:
+                reasons.append("RETI")
+            holds.append(dict(start=f.clk, offer=None, clocks=0, reasons=reasons))
+        if f.guard == 1 and holds:
+            holds[-1]["clocks"] += 1
+        if f.guard == 2 and prev.guard == 1 and holds:
+            holds[-1]["offer"] = f.clk
         if f.ack and not prev.ack:
             responses.append(dict(ack=f.clk, vector=f.vector if f.req else prev.vector,
                                   push=None, fetch=None, clear=None))
@@ -156,7 +225,7 @@ def activity(frames):
     # Include the pin synchronizer, pending enabled flags and the return refill.
     pending = (last.flags & (last.enable >> 7)) if last.enable & 0x8000 else 0
     recent = any(f.pins for f in frames[-3:])
-    deferred = [f.clk for f in frames[1:] if f.guard == 1 and frames[f.clk-1].guard != 1]
+    deferred = [h["start"] for h in holds]
     retained = [f.clk for f in frames[1:] if f.guard == 3 and frames[f.clk-1].guard == 0]
     buffered = [r["push"] for r in responses if r["push"] is not None
                 and frames[r["ack"]].guard and not frames[r["push"]].busy]
@@ -190,8 +259,12 @@ def activity(frames):
     if opened:
         notes.append(dict(code="WINDOW_OPEN", pin=None,
                           message="窗口末尾仍有近期引脚活动、待处理请求、服务或返回过程，建议增大 --limit 复查"))
-    return dict(pins=pins, responses=responses, notes=notes, window_open=opened,
-                deferred=deferred, retained=retained, buffered_pushes=buffered)
+    timing = None
+    if not opened and len(pins) == 1:
+        pin = next(i for i, ticks in enumerate(starts) if ticks)
+        timing = _edge_timing(frames, pin, starts[pin], responses)
+    return dict(pins=pins, responses=responses, notes=notes, window_open=opened, edge_timing=timing,
+                deferred=deferred, holds=holds, retained=retained, buffered_pushes=buffered)
 
 
 def alternative(pulses, frames, issues):

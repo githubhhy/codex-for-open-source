@@ -27,6 +27,7 @@ for k, val in list(COND.items()):
 SHIFTS = "asr asl lsr lsl ror rol rcr rcl".split()
 ALU = "add addn adds addc sub subn subs subc cmp min max and andn or orn xor xorn".split()
 SPECIAL = "sqrt exp log2 recip ledl".split()
+IRQ_VECTORS = (0x03, 0x13, 0x2B, 0x33, 0x43, 0x53)
 
 
 class AssemblyError(ValueError):
@@ -44,6 +45,7 @@ class Program:
     initial: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
     padding: dict = field(default_factory=dict)  # source line -> added NOPs
+    origins: set = field(default_factory=set)  # explicit .org boundaries
 
     def hex(self):
         return "".join(f"{self.words.get(i, 0x81000000):08X}\n"
@@ -394,6 +396,24 @@ def reads_gpr(word, regno):
     return any((word >> shift & 31) == regno for shift in _READ_FIELDS.get(word >> 22, ()))
 
 
+def _nonzero_immediate(word):
+    """P3 immediate bus also supplies the butterfly's DM1 offset at P6/P7."""
+    if matches(word, "set_1") or matches(word, "set_2"):
+        return bool(word & 0xffff)
+    if matches(word, "jump_2") or matches(word, "sleep_2"):
+        return bool(word >> 6 & 0xffff)
+    if matches(word, "setb") or matches(word, "clrb"):
+        return True  # one-hot bit mask, even for bit zero
+    if matches(word, "cmp_2"):
+        return bool(word & 0x1e0fff)
+    if any(matches(word, op+"_2") for op in ALU):
+        return bool(word & 0xfff)
+    if (any(matches(word, op+"_2") for op in SHIFTS)
+            or any(matches(word, op) for op in ("andf", "orf", "xorf"))):
+        return bool(word >> 7 & 31)
+    return False
+
+
 def pipeline_hazard(prev, word, distance):
     """Decode dependencies using elapsed clocks, including flushed words."""
     if prev is None or word is None or not 1 <= distance <= PIPELINE_WINDOW:
@@ -404,6 +424,8 @@ def pipeline_hazard(prev, word, distance):
                 op = entry.split("_")[0].upper()
                 effect = "栈访问和返回地址" if op in ("CALL", "RET", "RETI") else "访存及蝶形写回"
                 return f"BUTTERFLY-{op}", f"蝶形运算仍占用访存通路，{op} 可能影响{effect}，建议至少间隔 5 拍"
+        if distance in (3, 4) and _nonzero_immediate(word):
+            return "BUTTERFLY-IMM", "立即数可能偏移蝶形的 DM1 写地址，请避开蝶形译码后的第 3、4 拍"
     if distance != 1:
         return None
     if prev >> 22 in _P6_PREFIXES:
@@ -485,6 +507,7 @@ def _encode_image(source, _padding=None):
             if op == ".org":
                 check(len(args) == 1, ".org 需要一个地址")
                 pc = bits(number(args[0], p.symbols), 11)
+                p.origins.add(pc)
             elif op == ".equ":
                 check(len(args) == 2, ".equ 需要名称和值")
                 define(args[0], number(args[1], p.symbols))
@@ -544,21 +567,84 @@ def _writes_gpr(word, regno):
 _TRANSFERS = ("jump_1", "jump_2", "call_1", "call_2", "ret", "reti")
 
 
-def _targets(image, pc, calls):
+def _writes_sr(word, sr):
+    return (((matches(word, "set_2") or matches(word, "move_2")) and (word >> 17 & 31) == sr)
+            or ((matches(word, "setb") or matches(word, "clrb")) and (word >> 8 & 31) == sr))
+
+
+def _table_values(image, load, cache):
+    """Only fold preloaded on-chip words that no program write can alias."""
+    bank, mode = load >> 16 & 1, load >> 27 & 7
+    if mode == 6:
+        addresses = (load & 0xffff,)
+    elif mode == 0:
+        addresses = _register_values(image, load >> 7 & 31, cache)
+    else:
+        return None
+    data = image.dm[bank]
+    if not addresses or any(a >= 0x600 or a not in data for a in addresses):
+        return None
+    for word in image.words.values():
+        if matches(word, "dblst") or matches(word, "butterfly"):
+            return None
+        # CALL and external interrupts push into DM1 independently of ST.
+        if bank and (matches(word, "call_1") or matches(word, "call_2")
+                     or _writes_sr(word, SPR["int_en"])):
+            return None
+        if (word >> 16 & 1) != bank:
+            continue
+        if any(matches(word, op) for op in ("addlst_1", "sublst_1", "sublst_2")):
+            return None
+        if matches(word, "st") and ((word >> 27 & 7) != 6 or (word & 0xffff) in addresses):
+            return None
+    return tuple(data[a] & 0xffff for a in addresses)
+
+
+def _register_values(image, regno, cache):
+    """Preserve all 16 address bits until a PM fetch, including reset and skipped writes."""
+    if regno in cache:
+        return cache[regno]
+    cache[regno] = None  # recursion through a writer is not a constant expression
+    values = [image.initial.get(regno, 0) & 0xffff]
+    for word in image.words.values():
+        if not _writes_gpr(word, regno):
+            continue
+        if matches(word, "set_1"):
+            values.append(word & 0xffff)
+            continue
+        if matches(word, "ld"):
+            loaded = _table_values(image, word, cache)
+            if loaded is None or len(values)+len(loaded) > 2048:
+                return None
+            values.extend(loaded)
+            continue
+        # Only operations whose low bits are independent of the flags and
+        # high bits. SUB encodes the subtrahend in the first register field.
+        op = next((op for op in ("add_1", "add_2", "addn_1", "addn_2",
+                                 "sub_1", "sub_2", "subn_1", "subn_2")
+                   if matches(word, op)), None)
+        if op is None:
+            return None
+        a = _register_values(image, word >> 12 & 31, cache)
+        imm = ((word & 0xfff) ^ 0x800) - 0x800
+        b = (imm,) if op.endswith("_2") else _register_values(image, word >> 7 & 31, cache)
+        # Bound products of alternatives, never discard just some paths.
+        if a is None or b is None or len(values) + len(a)*len(b) > 2048:
+            return None
+        values.extend(((y-x if op.startswith("sub") else x+y) & 0xffff)
+                      for x in a for y in b)
+    cache[regno] = tuple(values)
+    return cache[regno]
+
+
+def _targets(image, pc, calls, cache):
     """Return known PM targets, or None for a computed destination."""
     word = image.words[pc]
     if matches(word, "jump_2") or matches(word, "call_2"):
-        return {word >> 6 & 0x7ff}
+        return (word >> 6 & 0x7ff,)
     if matches(word, "jump_1") or matches(word, "call_1"):
-        regno = word >> 12 & 31
-        possible = {image.initial[regno] & 0x7ff} if regno in image.initial else set()
-        for value in image.words.values():
-            if not _writes_gpr(value, regno):
-                continue
-            if not matches(value, "set_1"):
-                return None
-            possible.add(value & 0x7ff)
-        return possible or None
+        values = _register_values(image, word >> 12 & 31, cache)
+        return None if values is None else tuple(v & 0x7ff for v in values)
     if calls and matches(word, "ret"):
         return calls
     # Standalone returns can have a preloaded SP and stack. Do not infer
@@ -573,7 +659,7 @@ def _targets(image, pc, calls):
             if matches(value, "set_2"):
                 slot = (value-1) & 0xffff
                 if slot in image.dm[1]:
-                    return {image.dm[1][slot] & 0x7ff}
+                    return (image.dm[1][slot] & 0x7ff,)
                 break
     return None
 
@@ -606,12 +692,68 @@ def _layout(image, original, padding):
     return physical
 
 
+def _irq_returns(image, edges, calls):
+    """Recognize isolated handlers whose direct subcalls preserve the IRQ stack."""
+    # Exclude code entered by normal execution, including delayed transfers.
+    reachable, todo = set(), [0]
+    while todo:
+        pc = todo.pop()
+        if pc in reachable or pc >= 1408:
+            continue
+        reachable.add(pc)
+        word = image.words.get(pc)
+        # Only a reachable CALL contributes a normal continuation. Following
+        # every RET to every caller would connect main to unrelated ISR calls.
+        if matches(word, "call_1") or matches(word, "call_2"):
+            todo.append(pc+1+(word >> 27 & 3))
+        if calls and matches(word, "ret") and not (word >> 27 & 3):
+            continue
+        todo.extend(dest for dest, _ in edges.get(pc, ((pc+1, 1),)) if dest is not None)
+    # Summarize a helper only after its matching RET. Never follow the
+    # all-callers approximation here, or a recursive/unbalanced path could
+    # incorrectly qualify as a hardware return.
+    balanced = set()
+    for vector in image.origins.intersection(IRQ_VECTORS):
+        pc = vector
+        stack = []
+        active = set()
+        while pc in image.words and pc not in reachable:
+            word = image.words[pc]
+            if matches(word, "reti"):
+                if not stack and not (word >> 27 & 3):
+                    yield image.lines[pc]
+                break
+            if matches(word, "call_2") and not (word >> 27 & 3):
+                target = word >> 6 & 0x7ff
+                if target in active:
+                    break
+                if target in balanced:
+                    pc += 1
+                else:
+                    active.add(target)
+                    stack.append((target, pc+1))
+                    pc = target
+                continue
+            if matches(word, "ret") and stack and not (word >> 27 & 3):
+                target, pc = stack.pop()
+                active.remove(target)
+                balanced.add(target)
+                continue
+            if matches(word, "ld") and (word >> 27 & 7) in (0, 6):
+                pc += 1
+                continue
+            if (any(matches(word, op) for op in _TRANSFERS + _AGU_OPS + ("rep",))
+                    or _writes_sr(word, SPR["sp"])):
+                break
+            pc += 1
+
+
 def _edges(image):
     """Control-flow edges carry elapsed clocks, including flushes."""
     words = image.words
-    calls = {pc+1+(word >> 27 & 3) for pc, word in words.items()
-             if matches(word, "call_1") or matches(word, "call_2")}
-    edges, transfers = {}, {}
+    calls = tuple(pc+1+(word >> 27 & 3) for pc, word in words.items()
+                  if matches(word, "call_1") or matches(word, "call_2"))
+    edges, transfers, cache = {}, {}, {}
     for pc, word in words.items():
         if matches(word, "rep"):
             end = pc + (word & 127)
@@ -620,12 +762,18 @@ def _edges(image):
             slots = word >> 27 & 3
             last = pc+slots
             distance = 4 + int(matches(word, "ret") or matches(word, "reti")) - slots
-            targets = _targets(image, pc, calls)
+            targets = _targets(image, pc, calls, cache)
             transfers[image.lines[pc]] = targets
-            paths = [(addr, distance) for addr in targets] if targets else [(None, distance)]
+            paths = [(addr, distance) for addr in dict.fromkeys(targets or (None,))]
             if (matches(word, "jump_1") or matches(word, "jump_2")) and word & 31:
                 paths.append((last+1, distance))
             edges[last] = paths
+    if None in transfers.values() and image.origins.intersection(IRQ_VECTORS):
+        for line in _irq_returns(image, edges, calls):
+            # Keep the unknown edge for reservation checks. Hardware saves
+            # the post-layout PC, so there is no literal pointer to relocate.
+            if transfers[line] is None:
+                transfers[line] = ()
     return edges, transfers
 
 
@@ -654,10 +802,12 @@ def _required_padding(image, edges):
                     if any(pipeline_hazard(producer, w, distance) for w in words.values()):
                         raise AssemblyError(image.lines[start], "间接转移目标未知，无法保证跨分支间隔，请使用标签或调整延迟槽")
                     continue
-                if pipeline_hazard(producer, words.get(dest), distance):
+                risk = pipeline_hazard(producer, words.get(dest), distance)
+                if risk:
                     line = image.lines[dest]
-                    required[line] = max(required.get(line, 0), window+1-distance)
-                    continue  # this edge will consume the remaining reservation
+                    safe = 5 if risk[0] == "BUTTERFLY-IMM" else window+1
+                    required[line] = max(required.get(line, 0), safe-distance)
+                    continue  # recheck the resulting path after relocation
                 if distance < window:
                     todo.append((dest, distance))
     return required
@@ -689,7 +839,7 @@ def assemble(source):
                 if any(physical[n]-padding.get(n, 0) != pc for pc, n in original.lines.items()):
                     raise AssemblyError(line, "动态目标可能因地址移动而失效，请使用可重定位的标签")
                 continue
-            relocated = {physical[original.lines[t]]-padding.get(original.lines[t], 0)
-                         if t in original.lines else t for t in targets}
-            if relocated != current[line]:
+            relocated = tuple(physical[original.lines[t]]-padding.get(original.lines[t], 0)
+                              if t in original.lines else t for t in targets)
+            if relocated != current[line] or any(t not in original.lines and t in image.words for t in targets):
                 raise AssemblyError(line, "补足间隔会改变固定跳转或栈目标，请用标签指定程序地址")

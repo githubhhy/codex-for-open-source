@@ -8,12 +8,17 @@ from sim.assembler import assemble
 from sim.engine import Simulation, NAMES, MODES
 
 
+def schedule_summary(program):
+    return {"added_nops": sum(program.padding.values()), "before_line": program.padding}
+
+
 def run_interrupts(program, args):
     from sim.interrupts import Pulse, simulate
     original, other = simulate(program, [Pulse.parse(p) for p in args.irq], args.limit,
                                replay=args.irq_replay, guard=args.irq_guard)
     selected = "guarded" if args.irq_guard else "original"
-    output = {"mode": "dsp_top", "selected": selected, "replay": None, "guarded": None}
+    output = {"mode": "dsp_top", "selected": selected, "replay": None, "guarded": None,
+              "schedule": schedule_summary(program)}
     comparison = ("guarded", "模拟器保护（相同引脚）") if args.irq_guard else ("replay", "调整输入对照")
     for key, label, run in (("original", "原始输入", original), (*comparison, other)):
         if not run:
@@ -23,7 +28,8 @@ def run_interrupts(program, args):
         if args.trace:
             for f in run.frames:
                 print(f"CLK {f.clk:6} PC={f.pc:04X} IR={f.ir:08X} EDGE={f.edge} "
-                      f"PINS={f.pins:02X} REQ={f.req} ACK={f.ack} CLR={f.clear} "
+                      f"PINS={f.pins:02X} FLAGS={f.flags:02X} FLAG_CLR={f.flag_clear:02X} "
+                      f"REQ={f.req} ACK={f.ack} CLR={f.clear} FLOW={f.flow} BF={f.butterfly} "
                       f"VEC={f.vector:04X} SP={f.sp:04X} DM1={f.dm}/{f.addr:04X}/{f.data:06X}"
                       + (f" GUARD={f.guard}" if key == "guarded" else ""))
             output[key]["trace"] = [f._asdict() for f in run.frames]
@@ -32,11 +38,26 @@ def run_interrupts(program, args):
                   f"{issue.message}", file=sys.stderr)
         activity = output[key]["activity"]
         if key == "guarded":
-            print("返回清理期间暂存请求的拍号", activity["deferred"])
+            for hold in activity["holds"]:
+                reason = "+".join(hold["reasons"]) or "等待递送"
+                end = f"第 {hold['offer']} 拍递送" if hold["offer"] is not None else "窗口结束时仍在等待"
+                print(f"{reason} · 第 {hold['start']} 拍暂存，等待 {hold['clocks']} 个内核拍，{end}")
             print("应答开始时保持已撤销请求的拍号", activity["retained"])
         for name, pin in activity["pins"].items():
             print(f"{name} · 有效段 {len(pin['starts'])} · 应答段 {pin['acks']} · "
                   f"压栈 {pin['pushes']} · 向量取指 {pin['vector_fetches']} · 配对返回 {pin['returns']}")
+        timing = activity["edge_timing"]
+        for event in timing or []:
+            merged = f" · 合并边沿 {event['merged']}" if event["merged"] else ""
+            print(f"{event['pin']} · 第 {event['start']} 拍触发，第 {event['vector_clk']} 拍向量取指，"
+                  f"延迟 {event['latency']} 个外部时钟拍{merged}")
+        if args.irq_deadline is not None:
+            passed = None if timing is None else all(
+                not e["merged"] and e["latency"] <= args.irq_deadline for e in timing)
+            output[key]["deadline"] = dict(clocks=args.irq_deadline, passed=passed)
+            status = {None: "无法判定，请检查边沿模式、标志清除和观察窗口", True: "通过",
+                      False: "存在超时或合并边沿"}[passed]
+            print(f"{label} · 逐边沿向量取指时限 {args.irq_deadline} 拍 · {status}")
         for note in activity["notes"]:
             print(f"{label} · {note['code']} · {note['message']}", file=sys.stderr)
         print(f"外部时钟 {args.limit} 拍 · 内核 {output[key]['core_edges']} 拍 · "
@@ -48,6 +69,8 @@ def run_interrupts(program, args):
         args.json.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf8")
     if output[selected]["issues"]:
         return 1
+    if args.irq_deadline is not None:
+        return {True: 0, False: 1, None: 2}[output[selected]["deadline"]["passed"]]
     if args.irq_guard and output[selected]["activity"]["window_open"]:
         return 2
     return 0
@@ -67,10 +90,16 @@ def run():
     parser.add_argument("--json", type=Path, help="保存寄存器与 DM 快照")
     parser.add_argument("--irq", action="append", metavar="INT0@22x3",
                         help="在原版顶层注入外部中断，可重复指定。拍数由 --limit 决定")
+    parser.add_argument("--irq-deadline", type=int, metavar="N",
+                        help="检查单引脚每个有效边沿是否在 N 个外部时钟拍内独立取到向量")
     irq_options = parser.add_mutually_exclusive_group()
     irq_options.add_argument("--irq-replay", action="store_true", help="检测到单个风险时另用调整后的输入试跑")
     irq_options.add_argument("--irq-guard", action="store_true", help="另跑单引脚保护仿真，保持应答握手并保护返回过程，按保护结果退出")
     args = parser.parse_args()
+    if args.irq_deadline is not None:
+        from sim.interrupts import Pulse
+        if args.irq_deadline < 1 or len({Pulse.parse(p).pin for p in args.irq or []}) != 1:
+            parser.error("--irq-deadline 需要正整数和单一引脚的 --irq 激励")
     if args.irq_replay and not args.irq:
         parser.error("--irq-replay 需要 --irq")
     if args.irq_guard and not args.irq:
@@ -123,7 +152,7 @@ def run():
                  "memory": args.memory, "uninitialized_dm": "X" if args.x_dm else "0",
                  "fetch": sim.frame.fetch, "decode": sim.frame.pc, "registers": regs,
                  "dm": [{f"{a:04X}": v for a, v in sorted(bank.items())} for bank in sim.dm]}
-        state["schedule"] = {"added_nops": sum(program.padding.values()), "before_line": program.padding}
+        state["schedule"] = schedule_summary(program)
         if args.json:
             args.json.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf8")
         print(f"{state['status']} · {sim.frame.cycle} 周期 · {MODES[args.memory]}"

@@ -1,4 +1,5 @@
 // Batch reference. No bridge.v, memory.vh or interactive simulator protocol.
+`include "./system_defines/senior_defines.vh"
 `timescale 1ns/1ps
 module dsp_top_tb;
   reg clk = 0, rst_n = 1;
@@ -39,7 +40,26 @@ module dsp_top_tb;
   reg return_clear = 0, sampled_ack = 0, sampled_req = 0;
   wire controller_busy = dut.interrupt_unit.iip0 | dut.interrupt_unit.iip1 |
                          dut.interrupt_unit.iip2;
+  // Classify actual issued transfers. The PC controller returns to s0 when
+  // its sequencing is complete, including short REP and branch flush cycles.
+  wire pc_idle = dut.dsp_core.pc_fsm.state == 0;
+  wire [`PFC_CTRL_WIDTH-1:0] control = dut.dsp_core.id_o_pc_fsm_ctrl;
+  reg [1:0] issued_flow = 0;
+  wire [1:0] flow = pc_idle ? 2'd0 : issued_flow;
+  // IRQ entry itself writes DM1 through the same AGU as the butterfly.
+  // The reservation can outlive a branch, so track it independently.
+  wire butterfly_busy = dut.dsp_core.butterfly_period;
+  wire hold_irq = return_clear || flow != 0 || butterfly_busy;
   always @(posedge dut.enclk) begin
+    if (pc_idle) begin
+      if (dut.int_req || dut.int_ack) issued_flow <= 0;
+      else if (control`PFC_REPEAT_X || control`PFC_REPEAT_2X || control`PFC_REPEAT_XX)
+        issued_flow <= 2;
+      else if (control`PFC_JUMP && !control`PFC_RET) issued_flow <= 1;
+      else if (control`PFC_RET && !dut.dsp_core.instruction_decoder.int_clr_decoded)
+        issued_flow <= 3; // ordinary RET only, not RETI
+      else issued_flow <= 0;
+    end
     return_clear <= dut.int_clr;
     sampled_req <= dut.int_req;
     sampled_src <= dut.int_src;
@@ -49,7 +69,7 @@ module dsp_top_tb;
     begin
       case (guard_state)
         PASS: begin
-          if (dut.mem_en && dut.int_req && !dut.int_ack && return_clear) begin
+          if (dut.mem_en && dut.int_req && !dut.int_ack && hold_irq) begin
             held_src = dut.int_src;
             force dut.int_req = 1'b0;
             guard_state = DEFER;
@@ -62,7 +82,7 @@ module dsp_top_tb;
             guard_state = ACCEPT;
           end
         end
-        DEFER: if (!return_clear && dut.mem_en) begin
+        DEFER: if (!hold_irq && dut.mem_en) begin
           force dut.int_src = held_src;
           force dut.int_req = 1'b1;
           guard_state = OFFER;
@@ -89,9 +109,14 @@ module dsp_top_tb;
   reg [1:0] valid, wr;
   reg [15:0] a0, a1;
   reg [23:0] d0, d1;
+  // Capture clear strobes BEFORE the controller clock. A simultaneous edge
+  // wins over a clear, so the registered flag may never change level.
+  reg [5:0] flag_clear = 0;
   task tick;
     begin
       #5;
+      flag_clear = {dut.interrupt_unit.ie0_clr, dut.interrupt_unit.ie1_clr, 4'b0} |
+                   (dut.interrupt_unit.intflag_wr ? ~dut.interrupt_unit.spr_dat_i[12:7] : 6'b0);
       valid = {dut.dm1_mem_en | dut.dm1_wr_en, dut.dm0_mem_en | dut.dm0_wr_en};
       wr = {dut.dm1_wr_en, dut.dm0_wr_en};
       a0 = dut.dm0_addr;
@@ -131,6 +156,7 @@ module dsp_top_tb;
         $fwrite(fd," %h %h %h",wr[1] ? 2'd2 : 2'd1,a1,wr[1] ? d1 : dut.dm1_data_unr);
       else $fwrite(fd," 00 0 0");
       for(i=0;i<8;i=i+1) $fwrite(fd," %h",dut.dsp_core.register_file.theRF[i]);
+      $fwrite(fd," %h %b %h",flow,butterfly_busy,flag_clear);
       if (guard_irq) $fwrite(fd," %h",guard_state[2:0]);
       $fdisplay(fd,"");
       last_edges = edges;

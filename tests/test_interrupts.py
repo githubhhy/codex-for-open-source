@@ -14,6 +14,10 @@ from sim.verify_interrupts import (TOOLS, capture, cases, check, compare,
 from sim.assembler import ROOT, assemble
 from sim.interrupts import Pulse, activity, capture_pins, diagnose, pin_masks, simulate
 from sim import verify_irq_bursts as bursts
+from sim import verify_layout as layout
+from sim import verify_irq_flow as flow
+from sim import verify_irq_latency as latency
+from sim import verify_irq_resources as resources
 from sim.verify_irq_guard import check_guard
 from sim.verify_irq_protocol import variants
 from sim.verify_irq_diagnostics import verify
@@ -39,6 +43,122 @@ class InterruptTests(unittest.TestCase):
                 if row["status"] == "HAZARD":
                     self.assertEqual((row["ideal_r6"], row["actual_r6"]), (528, 529))
         self.assertEqual(counts, dict(PASS=39, RET_CONTROL=1, WAKE_ONLY=4, HAZARD=4))
+
+    def test_computed_irq_layouts(self):
+        for case in layout.cases(8675309):
+            if case.pin not in (1, 4):
+                continue
+            with self.subTest(name=case.name):
+                image = assemble(case.source())
+                frames = capture_pins(self.work, self.cmd, image, [Pulse(case.pin, 38, 1)], 100)
+                row = layout.check(case, image, frames)
+                push = next(f.clk for f in frames if f.dm == 2)
+                target = next(f.clk for f in frames if f.pc == row["target"] and not f.bubble)
+                for t, change in [(push, dict(data=row["resume"]-1)), (target, dict(pc=row["target"]+1)),
+                                  (99, dict(r6=0)), (100, dict(r7=0))]:
+                    bad = frames.copy()
+                    bad[t] = frames[t]._replace(**change)
+                    with self.assertRaises(RuntimeError):
+                        layout.check(case, image, bad)
+
+    def test_irq_during_branch_or_repeat(self):
+        for kind, size, start in (("jmp", 0, 18), ("jmp", 3, 19), ("rep", 1, 17),
+                                  ("rep", 2, 18), ("rep", 3, 20), ("rep", 5, 27)):
+            case = flow.Flow(kind, size, True, sp=511, main=383)
+            image = case.program()
+            pulse = Pulse(0, start, 1)
+            with self.subTest(name=case.name):
+                base = capture_pins(self.work, self.cmd, image, [], 115)
+                raw, guarded = [capture_pins(self.work, self.cmd, image, [pulse], 115, guard=g)
+                                for g in (False, True)]
+                row = flow.check(case, pulse, base, raw, guarded)
+                self.assertEqual(row["original"], "DIFF")
+                self.assertTrue(activity(guarded[:start+4])["window_open"])
+                for t, change in [(next(f.clk for f in guarded if f.dm and f.addr == 513), dict(data=0)),
+                                  (100, dict(r6=0))]:
+                    bad = guarded.copy()
+                    bad[t] = guarded[t]._replace(**change)
+                    with self.assertRaises(RuntimeError):
+                        flow.check(case, pulse, base, raw, bad)
+
+    def test_dispatch_example_cli(self):
+        with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
+            output = Path(tmp) / "dispatch.json"
+            argv = ["asip.py", str(ROOT/"examples/irq_dispatch.asm"), "--irq", "INT0@32x1",
+                    "--limit", "100", "--json", str(output)]
+            with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(asip.run(), 0)
+            data = json.loads(output.read_text("utf8"))
+            self.assertEqual(data["schedule"]["added_nops"], 3)
+            self.assertEqual([f["data"] for f in data["original"]["dm1"]], [142, 142, 147, 147])
+            last = data["original"]["last_frame"]
+            self.assertEqual([last[k] for k in ("r0", "r5", "r6", "r7", "sp")], [64, 150, 83, 70, 256])
+
+    def test_interrupts_during_shared_resource_use(self):
+        for kind, phase, start in (("stack", "CALL", 17), ("stack", "RET", 25),
+                                   ("butterfly", "BUTTERFLY", 18), ("loop", "REP", 18)):
+            p = resources.Program(kind, call=2, ret=1, pin=1, main=311, sp=511, count=25)
+            image = assemble(p.source())
+            with self.subTest(phase=phase):
+                base = capture_pins(self.work, self.cmd, image, [], 240)
+                trial = next(t for t in p.trials() if t[0] == phase and t[1][0] == start
+                             and (kind != "loop" or t[2] == 3))
+                pulses = [Pulse(p.pin, t, 1) for t in trial[1]]
+                raw, guarded = [capture_pins(self.work, self.cmd, image, pulses, 240, guard=g)
+                                for g in (False, True)]
+                row = resources.check(p, trial, base, raw, guarded)
+                self.assertNotEqual(row["original"], "OK")
+                if kind == "loop":
+                    stats = activity(guarded[:60])
+                    self.assertTrue(stats["window_open"])
+                    self.assertEqual(stats["holds"], [dict(start=21, offer=None, clocks=39, reasons=["REP"])])
+                broken = guarded.copy()
+                t = next(f.clk for f in guarded if f.dm == 2)
+                broken[t] = guarded[t]._replace(data=guarded[t].data ^ 1)
+                with self.assertRaises(RuntimeError):
+                    resources.check(p, trial, base, raw, broken)
+
+    def test_edge_on_last_flag_clear_survives(self):
+        for pin in (1, 4):
+            p = resources.Program("loop", pin=pin, main=311, sp=511, count=24)
+            image = assemble(p.source(3))
+            base = capture_pins(self.work, self.cmd, image, [], 240)
+            for trial in latency.trials(p, 3):
+                if not trial[0].startswith("clear") and trial[0] != "mixed":
+                    continue
+                with self.subTest(pin=pin, trial=trial):
+                    pulses = [Pulse(pin, t, 1) for t in trial[1]]
+                    frames = capture_pins(self.work, self.cmd, image, pulses, 240, guard=True)
+                    row = latency.check(p, 3, trial, base, frames)
+                    self.assertEqual(row["services"], 1 if trial[0] == "clear-1" else 2)
+                    timing = activity(frames)["edge_timing"]
+                    t = timing[0]["flag_clear"]
+                    if trial[0] == "clear+0":
+                        self.assertTrue(frames[t].flags & (32 >> pin))
+                        self.assertEqual(timing[1]["start"], t-2)
+                    self.assertIsNone(activity(frames[:t+1])["edge_timing"])
+                    frames[t] = frames[t]._replace(flag_clear=0)
+                    self.assertIsNone(activity(frames)["edge_timing"])
+
+    def test_edge_timing_sleep_level_and_mask(self):
+        for case in cases():
+            if case.name not in ("source_mask", "global_mask", "level_run_1_w4", "edge_sleep_3"):
+                continue
+            frames = capture(self.work, self.cmd, case, program(case))
+            timing = activity(frames)["edge_timing"]
+            if case.name == "edge_sleep_3":
+                self.assertEqual(timing[0]["latency"], 8)
+            else:
+                self.assertIsNone(timing)
+
+    def test_main_and_handler_use_separate_call_frames(self):
+        text = (ROOT/"examples/irq_dispatch.asm").read_text("utf8")
+        image = assemble(text.replace("reti", "call helper\nreti\n.org 32\nhelper: addn r0,r0,3\nret"))
+        frames = capture_pins(self.work, self.cmd, image, [Pulse(0, 32, 1)], 100)
+        self.assertFalse(diagnose(frames))
+        self.assertEqual([(f.addr, f.data) for f in frames if f.dm],
+                         [(256, 142), (257, 7), (257, 7), (256, 142), (256, 147), (256, 147)])
+        self.assertEqual((frames[-1].r0, frames[-1].r6, frames[-1].r7, frames[-1].sp), (67, 83, 70, 256))
 
     def test_detect_bad_wake_stack_clear_resume_and_writeback(self):
         case = next(c for c in cases() if c.name == "edge_sleep_0")
@@ -169,6 +289,30 @@ class InterruptTests(unittest.TestCase):
 
 
 class SimulatorDiagnostics(unittest.TestCase):
+    def test_irq_deadline_cli(self):
+        with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
+            output = Path(tmp) / "timing.json"
+            for example, limit, deadline, code, passed in (
+                    ("resources", 260, 150, 1, False),  # in time but merged
+                    ("segmented", 260, 33, 0, True),
+                    ("segmented", 260, 32, 1, False),
+                    ("segmented", 155, 33, 2, None)):
+                argv = ["asip.py", str(ROOT/f"examples/irq_{example}.asm"), "--irq-guard",
+                        "--irq-deadline", str(deadline), "--limit", str(limit), "--json", str(output)]
+                for t in (30, 70, 110, 150):
+                    argv.extend(["--irq", f"INT0@{t}x1"])
+                with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(asip.run(), code)
+                data = json.loads(output.read_text("utf8"))["guarded"]
+                self.assertEqual(data["deadline"], dict(clocks=deadline, passed=passed))
+                if limit == 260:
+                    self.assertEqual(data["last_frame"]["r6"], 2075)
+                    groups = data["activity"]["edge_timing"]
+                    if example == "resources":
+                        self.assertEqual(groups[0]["merged"], [70, 110, 150])
+                    else:
+                        self.assertEqual([r["latency"] for r in groups], [33, 6, 8, 12])
+
     def test_guard_cli_same_pins_and_original_kept(self):
         with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
             output = Path(tmp) / "guard.json"
@@ -198,7 +342,9 @@ class SimulatorDiagnostics(unittest.TestCase):
             simulate(None, [Pulse(0, 1, 2), Pulse(1, 2, 1)], 10, guard=True)
         with self.assertRaises(ValueError):
             simulate(None, [Pulse(0, 1, 2)], 10, guard=True, replay=True)
-        for opts in (["--irq-guard"], ["--irq-guard", "--irq-replay", "--irq", "0@1x1"]):
+        for opts in (["--irq-guard"], ["--irq-guard", "--irq-replay", "--irq", "0@1x1"],
+                     ["--irq-deadline", "10"], ["--irq-deadline", "0", "--irq", "0@1x1"],
+                     ["--irq-deadline", "10", "--irq", "0@1x1", "--irq", "1@2x1"]):
             with patch("sys.argv", ["asip.py", *opts]), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:
                     asip.run()

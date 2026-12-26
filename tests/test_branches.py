@@ -136,6 +136,40 @@ class BranchTests(unittest.TestCase):
         self.assertFalse(image.warnings)
         self.assertFalse(self.sim.pipeline_risks)
 
+    def test_butterfly_immediate_bus(self):
+        setup = (".dm0 0,10,2\n.dm1 0,20,4\nset ar1,1\nset stp1,1\nset r27,1\n"
+                 "nop\nbutterfly.s7 4,4\n")
+        for distance in range(1, 7):
+            with self.subTest(distance=distance):
+                src = setup + "nop\n"*(distance-1) + "addn r6,r6,11\n" + "nop\n"*6
+                raw, frames = self.trace(src)
+                hazard = distance in (3, 4)
+                self.assertEqual(bool(raw.warnings), hazard)
+                self.assertEqual([r["code"] for r in self.sim.pipeline_risks.values()],
+                                 ["BUTTERFLY-IMM"] if hazard else [])
+                self.assertEqual([(a, int(v, 16)) for f in frames for b, a, w, v in f.accesses if b and w],
+                                 [(11 if distance == 3 else 0, 24), (12 if distance == 4 else 1, 16)])
+                image = assemble(src)
+                self.assertEqual(sum(image.padding.values()), 5-distance if hazard else 0)
+                self.sim.reset(image)
+                list(self.sim.run(60))
+                self.assertEqual(self.sim.dm[1], {0: "000018", 1: "000010"})
+                self.assertEqual(int(self.sim.frame.values[6], 16), 11)
+                self.assertFalse(self.sim.pipeline_risks)
+
+    def test_butterfly_immediate_encodings(self):
+        prefix = "butterfly.s7 4,4\nnop\nnop\n"
+        for op in ("add r6,r1,r3", "add r6,r1,0", "set r4,0", "cmp r2,0", "asl r1,r2,0", "jmp r4"):
+            with self.subTest(op=op):
+                self.assertFalse(assemble(prefix+op).padding)
+        for op in ("set r4,22", "set ar1,5", "subn r1,-1,r3", "cmp r4,4096", "asl r1,r2,3",
+                   "setb fl0,0", "clrb fl0,1", "andf 3", "jmp done", "sleep 6"):
+            with self.subTest(op=op):
+                self.assertEqual(assemble(prefix+op+"\ndone: nop").padding, {4: 2})
+        # Two flush clocks after the final slot charge against the reservation.
+        image = assemble("jmp.d1 target\nbutterfly.s7 4,4\nnop\nnop\ntarget: addn r5,r5,9")
+        self.assertEqual(image.padding, {5: 2})
+
     def test_cli_indirect(self):
         with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
             asm, out = Path(tmp)/"path.asm", Path(tmp)/"result.json"

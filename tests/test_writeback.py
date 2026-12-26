@@ -80,6 +80,74 @@ class Scheduling(unittest.TestCase):
         self.assertEqual(image.initial[19], 4)
         self.assertEqual(image.symbols["done"], 4)
 
+    def test_computed_entries(self):
+        src = (".reg r10,base\n.reg r11,2\nmove r2,acr1\nadd r3,r2,1\n"
+               "addn r12,r10,r11\nadd r13,r12,-1\njmp.d3 r13\nnop\nnop\n"
+               "move r5,acr0\nbase: nop\ndone: add r6,r5,1")
+        image = assemble(src)
+        self.assertEqual(image.padding, {4: 1, 12: 1})
+        self.assertEqual(image.initial[10]+1, image.symbols["done"])
+        self.assertNotIn(image.symbols["done"], image.lines)
+        # An absolute base or a new gap inside the offset cannot follow a label.
+        for bad in (src.replace(",base", ",8"), src.replace(",base", ",start")
+                    .replace("move r2", "start: move r2").replace("r11,2", "r11,10")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(AssemblyError, "固定跳转"):
+                assemble(bad)
+
+    def test_unknown_register_and_consumed_hole(self):
+        for writer in ("ld r3,dm0(3)", "add r3,r3,1", "addc r3,r0,1", "adds r3,r0,1",
+                       "dblld r7,dm0(ar0),r3,dm1(ar1)"):
+            with self.subTest(writer=writer), self.assertRaisesRegex(AssemblyError, "动态目标"):
+                assemble(f"{writer}\nmove r1,acr0\nadd r2,r1,1\njmp r3")
+        with self.assertRaisesRegex(AssemblyError, "固定跳转"):
+            assemble("jmp 3\nmove r1,acr0\nadd r2,r1,1\n.org 4\nnop")
+
+    def test_readonly_dispatch_table(self):
+        source = (".reg r8,255\n.dm0 255,left,right\nset r8,256\nld r5,dm0(r8)\n"
+                  "move r2,acr0\naddn r4,r2,1\njmp.d3 r5\nnop\nnop\nmove r3,acr0\n"
+                  "nop\nleft: addn r6,r3,1\njmp end\nright: addn r6,r3,2\nend: nop")
+        image = assemble(source)
+        self.assertEqual(image.padding, {6: 1, 12: 1, 14: 1})
+        self.assertEqual(image.dm[0], {255: 10, 256: 13})
+        self.assertEqual([image.symbols[k] for k in ("left", "right")], [10, 13])
+        with self.assertRaisesRegex(AssemblyError, "固定跳转"):
+            assemble(source.replace("left,right", "9,right"))
+        # Do not alias an external DM address to the low 11 bits used by PM.
+        with self.assertRaisesRegex(AssemblyError, "目标未知"):
+            assemble(source.replace("r8,255", "r8,2303"))
+
+    def test_table_may_be_modified(self):
+        src = (".dm0 7,dest\n{}\nld r5,dm0(7)\nmove r2,acr0\n"
+               "add r4,r2,1\njmp r5\ndest: nop")
+        for store in ("st dm0(8),r1", "st dm1(7),r1"):
+            self.assertTrue(assemble(src.format(store)).padding)
+        for store in ("st dm0(7),r1", "st dm0(ar2),r1", "dblst dm0(ar0),r1,dm1(ar1),r2",
+                      "addlst r3,r1.h,acr2,dm0(ar2++),r7", "butterfly 4,4"):
+            with self.subTest(store=store), self.assertRaises(AssemblyError):
+                assemble(src.format(store))
+        for op in ("set int_en,0x9000", "call dest"):
+            with self.assertRaisesRegex(AssemblyError, "动态目标"):
+                assemble(src.replace("dm0", "dm1").format(op))
+
+    def test_irq_call_requires_balanced_helpers(self):
+        src = ("jmp main\n.org 3\ncall helper\nreti\n.org 32\nhelper: call inner\nret\n"
+               "inner: ld r5,dm0(7)\nret\n.org 128\nmain: move r2,acr1\nadd r3,r2,1\nnop")
+        self.assertTrue(assemble(src).padding)
+        self.assertTrue(assemble(src + "\ncall work\njmp stop\nwork: ret\nstop: jmp stop").padding)
+        for op in ("call helper", "call inner", "set sp,5", "ld r5,dm0(sp++)",
+                   "reti", "jmp main", "st dm1(9),r2"):
+            with self.subTest(op=op), self.assertRaisesRegex(AssemblyError, "动态目标"):
+                assemble(src.replace("ld r5,dm0(7)", op))
+
+    def test_handler_must_be_isolated(self):
+        src = "jmp main\n.org 3\nnop\nreti\n.org 96\nmain: move r1,acr0\nadd r2,r1,1\nnop"
+        self.assertEqual(assemble(src).padding, {7: 1})
+        for bad in (src.replace("jmp main", "jmp 3"), src.replace(".org 3", ".org 4"),
+                    src.replace("reti", "reti.d1"), src.replace("nop\nreti", "set sp,15\nreti"),
+                    src.replace("nop\nreti", "st dm1(9),r1\nreti")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(AssemblyError, "动态目标"):
+                assemble(bad)
+
     def test_parallel_read_before_write(self):
         model = Reference().run(".reg r7,6\n.reg r8,5\n.dm0 0,77\n.dm1 0,88\n"
                                 "muldblld acr1,r7,r8,r7,r8\naddlst r7,r8.h,acr0,dm1(ar2++),r7")
@@ -134,6 +202,21 @@ class Writeback(unittest.TestCase):
         self.assertEqual(int(self.sim.frame.values[10], 16), 15)
         self.assertEqual(int(self.sim.dm[1][19], 16), image.symbols["entry"]-1)
         self.assertFalse(self.sim.pipeline_risks)
+
+    def test_dispatch_via_both_memory_banks(self):
+        for bank in range(2):
+            for index, delta in ((255, 1), (256, 2)):
+                with self.subTest(bank=bank, index=index):
+                    src = (f".dm{bank} 255,left,right\n.reg r8,{index}\n.reg r1,7\n"
+                           "movel acr0,r1.h\nnop\nnop\nnop\nnop\n"
+                           f"ld r5,dm{bank}(r8)\nmove r2,acr0\naddn r4,r2,1\n"
+                           "jmp.d3 r5\nnop\nnop\nmove r3,acr0\nnop\n"
+                           "left: addn r6,r3,1\njmp end\nright: addn r6,r3,2\nend: nop")
+                    image = assemble(src)
+                    self.trace(image)
+                    self.assertEqual(int(self.sim.frame.values[6], 16), 7+delta)
+                    self.assertEqual(int(self.sim.frame.values[5], 16), image.dm[bank][index])
+                    self.assertFalse(self.sim.pipeline_risks)
 
     def test_cli_padding(self):
         src = self.inputs["move_muldblld_second"].source
