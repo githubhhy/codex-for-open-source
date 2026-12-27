@@ -5,7 +5,7 @@ import csv
 from pathlib import Path
 import tempfile
 
-from .assembler import assemble, AssemblyError, _encode_image
+from .assembler import assemble, assemble_scheduled, AssemblyError
 from .engine import Simulation, TOOLS
 from .golden import Reference
 from .verify_branches import agu_cases, Case, check_control, check_data, dependencies
@@ -40,7 +40,7 @@ def repairs():
             # Re-express that address as its equivalent label, without adding
             # any spacing in the test generator.
             try:
-                assemble(source)
+                assemble_scheduled(source)
             except AssemblyError as exc:
                 if "栈目标" not in str(exc):
                     raise
@@ -48,16 +48,16 @@ def repairs():
                 raise RuntimeError(f"{case.name} 原固定返回地址已失效")
             slot, body = source.split("\n", 1)
             source = slot.split(",")[0]+",target\n"+body
-            if _encode_image(source).dm != _encode_image(case.source).dm:
+            if assemble(source).dm != assemble(case.source).dm:
                 raise RuntimeError("标签与原始栈地址不等价")
-        image = assemble(source)
+        image = assemble_scheduled(source)
         if sum(image.padding.values()) != needed:
             raise RuntimeError(f"{case.name} 预期间隔增加 {needed} 拍，实测 {image.padding}")
         source = padded_source(source, image.padding)
         if stack_pointer:
             addr = sum(not s.startswith(".") for s in source.split("target:")[0].splitlines())
             source = source.replace(",target\n", f",{addr}\n", 1)
-        rebuilt = _encode_image(source)
+        rebuilt = assemble(source)
         if image.warnings or (image.words, image.dm, image.initial) != (rebuilt.words, rebuilt.dm, rebuilt.initial):
             raise RuntimeError(f"{case.name} 仍有风险或重定位不一致")
         yield Case(case.name, source, case.pair, case.gap+needed), image, needed, stack_pointer
@@ -73,10 +73,10 @@ def loops():
                                 ("accumulate", [store, "mac acr0,r1,r2", move], 0),
                                 ("dual", [move, "dblld r4,dm0(ar0),r5,dm1(ar1)"], 1)):
             source = prefix + f"rep {len(body)},r10\n" + "\n".join(body)
-            image = assemble(source)
+            image = assemble_scheduled(source)
             body.insert(pos, "nop")
             expected = prefix + f"rep {len(body)},r10\n" + "\n".join(body)
-            if image.words != _encode_image(expected).words:
+            if image.words != assemble(expected).words:
                 raise RuntimeError(f"REP {name} 循环长度或插入位置错误")
             if Reference().run(source).dm != Reference().run(expected).dm:
                 raise RuntimeError("REP 顺序结果发生变化")

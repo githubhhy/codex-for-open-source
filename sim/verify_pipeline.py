@@ -3,7 +3,7 @@ import argparse
 import csv
 from pathlib import Path
 
-from .assembler import assemble, _encode_image
+from .assembler import assemble
 from .engine import Simulation, NAMES
 
 # A vertical bar denotes the gap under test.
@@ -37,7 +37,7 @@ def sweep(report=None):
     with Simulation(assemble("nop"), "compare") as sim:
         for pair, (source, expected) in PAIRS.items():
             for gap in range(7):
-                program = _encode_image(source.replace("|","\n"+"nop\n"*gap))
+                program = assemble(source.replace("|", "\n" + "nop\n" * gap))
                 sim.reset(program)
                 list(sim.run(100))
                 if not sim.reason:

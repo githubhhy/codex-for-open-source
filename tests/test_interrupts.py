@@ -11,12 +11,14 @@ from unittest.mock import patch
 import asip
 from sim.verify_interrupts import (TOOLS, capture, cases, check, compare,
                                    compile_top, program)
-from sim.assembler import ROOT, assemble
+from sim.assembler import ROOT, assemble, assemble_scheduled
 from sim.interrupts import Pulse, activity, capture_pins, diagnose, pin_masks, simulate
 from sim import verify_irq_bursts as bursts
 from sim import verify_layout as layout
 from sim import verify_irq_flow as flow
 from sim import verify_irq_latency as latency
+from sim import verify_irq_priority as priority
+from sim import verify_irq_queue as irq_queue
 from sim import verify_irq_resources as resources
 from sim.verify_irq_guard import check_guard
 from sim.verify_irq_protocol import variants
@@ -49,7 +51,7 @@ class InterruptTests(unittest.TestCase):
             if case.pin not in (1, 4):
                 continue
             with self.subTest(name=case.name):
-                image = assemble(case.source())
+                image = assemble_scheduled(case.source())
                 frames = capture_pins(self.work, self.cmd, image, [Pulse(case.pin, 38, 1)], 100)
                 row = layout.check(case, image, frames)
                 push = next(f.clk for f in frames if f.dm == 2)
@@ -84,7 +86,7 @@ class InterruptTests(unittest.TestCase):
     def test_dispatch_example_cli(self):
         with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
             output = Path(tmp) / "dispatch.json"
-            argv = ["asip.py", str(ROOT/"examples/irq_dispatch.asm"), "--irq", "INT0@32x1",
+            argv = ["asip.py", str(ROOT/"examples/irq_dispatch.asm"), "--schedule", "--irq", "INT0@32x1",
                     "--limit", "100", "--json", str(output)]
             with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(asip.run(), 0)
@@ -93,12 +95,19 @@ class InterruptTests(unittest.TestCase):
             self.assertEqual([f["data"] for f in data["original"]["dm1"]], [142, 142, 147, 147])
             last = data["original"]["last_frame"]
             self.assertEqual([last[k] for k in ("r0", "r5", "r6", "r7", "sp")], [64, 150, 83, 70, 256])
+            argv.remove("--schedule")
+            with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(asip.run(), 0)
+            data = json.loads(output.read_text("utf8"))
+            self.assertEqual(data["schedule"]["added_nops"], 0)
+            last = data["original"]["last_frame"]
+            self.assertEqual([last[k] for k in ("r0", "r5", "r6", "r7", "sp")], [1, 149, 20, 14, 256])
 
     def test_interrupts_during_shared_resource_use(self):
         for kind, phase, start in (("stack", "CALL", 17), ("stack", "RET", 25),
                                    ("butterfly", "BUTTERFLY", 18), ("loop", "REP", 18)):
             p = resources.Program(kind, call=2, ret=1, pin=1, main=311, sp=511, count=25)
-            image = assemble(p.source())
+            image = assemble_scheduled(p.source())
             with self.subTest(phase=phase):
                 base = capture_pins(self.work, self.cmd, image, [], 240)
                 trial = next(t for t in p.trials() if t[0] == phase and t[1][0] == start
@@ -153,7 +162,7 @@ class InterruptTests(unittest.TestCase):
 
     def test_main_and_handler_use_separate_call_frames(self):
         text = (ROOT/"examples/irq_dispatch.asm").read_text("utf8")
-        image = assemble(text.replace("reti", "call helper\nreti\n.org 32\nhelper: addn r0,r0,3\nret"))
+        image = assemble_scheduled(text.replace("reti", "call helper\nreti\n.org 32\nhelper: addn r0,r0,3\nret"))
         frames = capture_pins(self.work, self.cmd, image, [Pulse(0, 32, 1)], 100)
         self.assertFalse(diagnose(frames))
         self.assertEqual([(f.addr, f.data) for f in frames if f.dm],
@@ -287,8 +296,151 @@ class InterruptTests(unittest.TestCase):
             self.assertEqual([r["clear"] for r in summary["responses"]],
                              [54, 44] if case.nested else [])
 
+    def priority_frames(self, case):
+        image = priority.program(case.sleep, case.priority)
+        frames = capture_pins(self.work, self.cmd, image, case.pulses, 150)
+        priority.check(case, image, frames)
+        return image, frames
+
+    def test_queue_six_pins_preserves_all_edges(self):
+        case = next(c for c in irq_queue.trials() if c.name == "six_sleep")
+        image = priority.program(True, case.priority)
+        raw = capture_pins(self.work, self.cmd, image, case.pulses, 310)
+        frames = capture_pins(self.work, self.cmd, image, case.pulses, 310, queue=True)
+        events, _ = irq_queue.check_queue(case, image, raw, frames)
+        self.assertEqual([e["pin"] for e in events],
+                         [f"INT{pin}" for pin in (1, 3, 5, 0, 2, 4) for _ in range(2)])
+        self.assertEqual([e["start"] for e in events], [22, 24]*6)
+        self.assertEqual([r["latency"] for r in events[:2]], [8, 26])
+        self.assertTrue(activity(frames[:45])["window_open"])
+        self.assertIsNone(activity(frames[:45])["edge_timing"])
+        self.assertEqual(sum(e["drive"] is None for e in activity(frames[:45])["queue"]), 10)
+        bad = frames.copy()
+        bad[25] = bad[25]._replace(driven=2)
+        with self.assertRaises(RuntimeError):
+            activity(bad)
+
+    def test_queue_nested_and_return_interlock(self):
+        image = priority.program(True, 0xa85)
+        for tick, depth in ((26, 2), (36, 1)):
+            pulses = (Pulse(0, 22, 1), Pulse(1, tick, 1), Pulse(2, tick, 1))
+            case = irq_queue.Case("boundary", True, 0xa85, pulses)
+            raw = capture_pins(self.work, self.cmd, image, pulses, 150)
+            frames = capture_pins(self.work, self.cmd, image, pulses, 150, queue=True)
+            events, services = irq_queue.check_queue(case, image, raw, frames)
+            self.assertEqual([r["depth"] for r in services], [1, depth, 1])
+            self.assertEqual(events[1]["drive"], max(31, tick))
+            if depth == 1:
+                self.assertEqual(activity(frames)["holds"][0]["reasons"], ["RETI"])
+            else:
+                self.assertLess(services[1]["pop"], services[0]["pop"])
+
+    def test_queue_edge_mode_and_configuration_checks(self):
+        image = priority.program(True, 0xa85)
+        pulses = (Pulse(0, 22, 3), Pulse(0, 24, 1), Pulse(0, 25, 1), Pulse(0, 27, 1))
+        frames = capture_pins(self.work, self.cmd, image, pulses, 120, queue=True)
+        events = activity(frames)["queue"]
+        self.assertEqual([e["start"] for e in events], [22, 27])
+        self.assertEqual(frames[-1].r0, 2)
+        for change in (dict(priority=0xa84), dict(enable=0x8f80), dict(priority=0x1a85)):
+            altered = frames.copy()
+            altered[25] = altered[25]._replace(**change)
+            with self.assertRaisesRegex(ValueError, "CLK 25"):
+                activity(altered)
+        with self.assertRaises(ValueError):
+            simulate(None, pulses, 100, queue=True, replay=True)
+        with self.assertRaises(ValueError):
+            simulate(None, pulses, 100, queue=True, guard=True)
+
+    def test_priority_and_preemption_boundaries(self):
+        for levels, first, second, phases in (
+                ("LL", 5, 3, (-3, 1, 2)), ("HH", 3, 1, (-3, 1, 2, 3)),
+                ("HL", 3, 0, (7,)), ("LH", 2, 0, (0, 2, 3, 10, 11, 12, 13, 14))):
+            for phase in phases:
+                case = priority.Trial(True, first, second, levels, phase)
+                with self.subTest(name=case.name):
+                    self.priority_frames(case)
+
+    def test_foreign_clear_requires_an_actual_flag_loss(self):
+        for phase in (1, 2):
+            case = priority.Trial(False, 1, 0, "LL", phase)
+            _, frames = self.priority_frames(case)
+            tick = case.ack + phase + 1
+            self.assertEqual(diagnose(frames[:tick]), [])
+            self.assertEqual(diagnose(frames[:tick+1])[0].code, "FOREIGN_CLEAR")
+            altered = frames.copy()
+            altered[tick] = frames[tick]._replace(flag_clear=0)
+            self.assertEqual(diagnose(altered), [])
+            # Keeping the flag set through the first clear delays the loss
+            # until the second strobe. No diagnosis before the actual drop.
+            altered[tick] = frames[tick]._replace(flags=frames[tick].flags | 0x20)
+            self.assertEqual(diagnose(altered[:tick+1]), [])
+            self.assertEqual([i.clk for i in diagnose(altered)], [tick+1] if phase == 1 else [])
+
+    def test_ack_source_switch_has_no_inferred_stack_owner(self):
+        _, frames = self.priority_frames(priority.Trial(True, 0, 1, "LH", 1))
+        event = activity(frames)["responses"][0]
+        self.assertEqual((event["ack"], event["ack_last"]), (28, 30))
+        self.assertEqual(event["sources"], [dict(clk=28, vector=3), dict(clk=29, vector=19)])
+        self.assertIsNone(event["push"])
+        self.assertIsNone(event["depth"])
+        self.assertEqual(len([f for f in frames if f.dm == 2]), 2)
+
+    def test_nested_stack_data_and_return_order(self):
+        case = priority.Trial(True, 2, 3, "LH", 7)
+        image, frames = self.priority_frames(case)
+        events = activity(frames)["responses"]
+        self.assertEqual([(e["address"], e["resume"], e["pop"], e["depth"]) for e in events],
+                         [(255, 0x88, 56, 1), (256, 0x2e, 48, 2)])
+        self.assertIsNone(activity(frames[:49])["responses"][1]["pop"])
+        for tick, field in ((25, "src"), (28, "vector"), (30, "fetch"), (38, "addr"),
+                            (40, "busy"), (48, "data"), (49, "fetch"), (51, "pc"), (57, "clear")):
+            with self.subTest(tick=tick, field=field):
+                altered = frames.copy()
+                altered[tick] = frames[tick]._replace(**{field: getattr(frames[tick], field) ^ 1})
+                with self.assertRaises(RuntimeError):
+                    priority.check(case, image, altered)
+
 
 class SimulatorDiagnostics(unittest.TestCase):
+    def test_queue_cli_preserves_ingress_and_charges_wait_time(self):
+        with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
+            output = Path(tmp) / "queue.json"
+            for limit, deadline, code in ((150, 23, 0), (150, 22, 1), (45, 23, 2)):
+                argv = ["asip.py", str(ROOT/"examples/irq_priority.asm"), "--irq", "INT2@22x1",
+                        "--irq", "INT0@27x1", "--limit", str(limit), "--irq-queue",
+                        "--trace", "--irq-deadline", str(deadline), "--json", str(output)]
+                with patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(asip.run(), code)
+                result = json.loads(output.read_text("utf8"))
+                self.assertEqual(result["selected"], "queued")
+                raw, queued = result["original"], result["queued"]
+                self.assertEqual(raw["issues"][0]["code"], "FOREIGN_CLEAR")
+                self.assertEqual([f["pins"] for f in raw["trace"]], [f["pins"] for f in queued["trace"]])
+                self.assertEqual([f["clk"] for f in queued["trace"] if f["driven"]], [22, 44])
+                self.assertEqual(queued["deadline"]["passed"], {0: True, 1: False, 2: None}[code])
+                if limit == 150:
+                    self.assertEqual(queued["activity"]["queue"][1]["latency"], 23)
+                    self.assertEqual(queued["last_frame"]["r0"], 1)
+
+    def test_foreign_clear_replay_cli(self):
+        with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
+            output = Path(tmp) / "priority.json"
+            argv = ["asip.py", str(ROOT/"examples/irq_priority.asm"), "--irq", "INT2@22x1",
+                    "--irq", "INT0@27x1", "--limit", "110", "--irq-replay", "--json", str(output)]
+            out, err = io.StringIO(), io.StringIO()
+            with patch("sys.argv", argv), redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(asip.run(), 1)
+            self.assertIn("FOREIGN_CLEAR", err.getvalue())
+            self.assertIn("DM1[00FF]=0088", out.getvalue())
+            result = json.loads(output.read_text("utf8"))
+            raw, replay = result["original"], result["replay"]
+            self.assertEqual((raw["issues"][0]["clk"], raw["issues"][0]["vector"]), (31, 3))
+            self.assertEqual(replay["pulses"], ["INT2@22x1", "INT0@32x1"])
+            self.assertEqual(replay["issues"], [])
+            self.assertEqual([r["last_frame"]["r0"] for r in (raw, replay)], [0, 1])
+            self.assertEqual([r["last_frame"]["r6"] for r in (raw, replay)], [528, 528])
+
     def test_irq_deadline_cli(self):
         with tempfile.TemporaryDirectory(dir=TOOLS) as tmp:
             output = Path(tmp) / "timing.json"
@@ -297,7 +449,7 @@ class SimulatorDiagnostics(unittest.TestCase):
                     ("segmented", 260, 33, 0, True),
                     ("segmented", 260, 32, 1, False),
                     ("segmented", 155, 33, 2, None)):
-                argv = ["asip.py", str(ROOT/f"examples/irq_{example}.asm"), "--irq-guard",
+                argv = ["asip.py", str(ROOT/f"examples/irq_{example}.asm"), "--schedule", "--irq-guard",
                         "--irq-deadline", str(deadline), "--limit", str(limit), "--json", str(output)]
                 for t in (30, 70, 110, 150):
                     argv.extend(["--irq", f"INT0@{t}x1"])

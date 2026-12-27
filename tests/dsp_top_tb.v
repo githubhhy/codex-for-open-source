@@ -4,6 +4,7 @@
 module dsp_top_tb;
   reg clk = 0, rst_n = 1;
   reg [5:0] pins = 0;
+  reg [5:0] driven = 0, last_pins = 0;
   wire [2:0] op;
   wire [47:0] operand, result;
   wire [5:0] lead, exponent;
@@ -12,8 +13,8 @@ module dsp_top_tb;
     .clk(clk), .reset(rst_n), .low_bat_warning(1'b0),
     .tck_i(1'b0), .tdi_i(1'b0), .tms_i(1'b0), .trst_i(1'b0),
     .sda_in(1'b1), .gpio_1_in(16'd0), .t0(1'b0), .timer_clk_off_i(1'b0),
-    .pfi(1'b0), .int0_n(~pins[0]), .int1_n(~pins[1]), .int2(pins[2]),
-    .int3_n(~pins[3]), .int4(pins[4]), .int5_n(~pins[5]), .wdti(1'b0), .rxd_in(1'b1),
+    .pfi(1'b0), .int0_n(~driven[0]), .int1_n(~driven[1]), .int2(driven[2]),
+    .int3_n(~driven[3]), .int4(driven[4]), .int5_n(~driven[5]), .wdti(1'b0), .rxd_in(1'b1),
     .extr_dm0_datai(24'bx), .extr_dm1_datai(24'bx),
     .extr_dm0_data_unr_i(24'bx), .extr_dm1_data_unr_i(24'bx),
     .asic_spr_dat_i(16'd0), .ms_reg_i(2'd0), .wait_for_boot_reg_i(2'd0),
@@ -29,13 +30,13 @@ module dsp_top_tb;
     .lut_result(lut), .lut_rectf_bit(exponent), .rectd_result(result), .lead_locat(lead)
   );
 
-  integer fd, i, cycle, limit, events_only;
+  integer fd, i, cycle, limit, events_only, boot_fd = 0;
   integer stimulus, edges = 0, last_edges;
   always @(posedge dut.enclk) edges <= edges + 1;
   // Simulation-only IRQ delivery option. Drive only the two interface nets
   // during a guarded transaction. Leave the controller, core and RAM intact.
   localparam PASS = 0, DEFER = 1, OFFER = 2, ACCEPT = 3, IN_SERVICE = 4;
-  integer guard_irq, guard_state;
+  integer guard_irq, guard_state, queue_irq;
   reg [3:0] held_src, sampled_src;
   reg return_clear = 0, sampled_ack = 0, sampled_req = 0;
   wire controller_busy = dut.interrupt_unit.iip0 | dut.interrupt_unit.iip1 |
@@ -49,7 +50,38 @@ module dsp_top_tb;
   // IRQ entry itself writes DM1 through the same AGU as the butterfly.
   // The reservation can outlive a branch, so track it independently.
   wire butterfly_busy = dut.dsp_core.butterfly_period;
-  wire hold_irq = return_clear || flow != 0 || butterfly_busy;
+  wire hold_irq = return_clear || flow != 0 || butterfly_busy ||
+                  (queue_irq && (!pc_idle || dut.int_clr));
+
+  // Optional edge queue upstream of dsp_top. Keep the external input and
+  // the actual controller stimulus separate. Only one edge may be in transit.
+  integer pending[0:5];
+  reg in_flight = 0;
+  task drive_edges;
+    integer p, winner;
+    begin
+      driven = 0;
+      winner = -1;
+      for (p=0; p<6; p=p+1)
+        if (pins[p] && !last_pins[p]) pending[p] = pending[p] + 1;
+      last_pins = pins;
+      if (!in_flight && !dut.int_ack && !dut.int_req && !dut.int_clr &&
+          !return_clear && !dut.interrupt_unit.iip2 && !dut.interrupt_unit.iip1 &&
+          dut.interrupt_unit.intflag_reg[12:7] == 0) begin
+        // Lower pin number wins a tie. Only high may preempt a low ISR.
+        for (p=5; p>=0; p=p-1)
+          if (pending[p] != 0 && dut.interrupt_unit.intpriority_reg[12-p]) winner = p;
+        if (winner < 0 && !dut.interrupt_unit.iip0)
+          for (p=5; p>=0; p=p-1)
+            if (pending[p] != 0) winner = p;
+        if (winner >= 0) begin
+          driven[winner] = 1;
+          pending[winner] = pending[winner] - 1;
+          in_flight = 1;
+        end
+      end
+    end
+  endtask
   always @(posedge dut.enclk) begin
     if (pc_idle) begin
       if (dut.int_req || dut.int_ack) issued_flow <= 0;
@@ -126,7 +158,8 @@ module dsp_top_tb;
       clk = 1;
       #5 clk = 0;
       // Split the usual settle time without changing clock or pin timing.
-      if (guard_irq && stimulus != 0 && cycle > 0 && edges != last_edges) begin
+      if ((guard_irq || queue_irq) && stimulus != 0 && cycle > 0 && edges != last_edges) begin
+        if (queue_irq && sampled_ack && !dut.int_ack) in_flight = 0;
         if (guard_state == IN_SERVICE && return_clear) begin
           release dut.int_req;
           guard_state = PASS;
@@ -157,7 +190,8 @@ module dsp_top_tb;
       else $fwrite(fd," 00 0 0");
       for(i=0;i<8;i=i+1) $fwrite(fd," %h",dut.dsp_core.register_file.theRF[i]);
       $fwrite(fd," %h %b %h",flow,butterfly_busy,flag_clear);
-      if (guard_irq) $fwrite(fd," %h",guard_state[2:0]);
+      if (guard_irq || queue_irq) $fwrite(fd," %h",guard_state[2:0]);
+      if (queue_irq) $fwrite(fd," %h",driven);
       $fdisplay(fd,"");
       last_edges = edges;
     end
@@ -188,10 +222,24 @@ module dsp_top_tb;
     end
   endtask
 
+  // Optional side trace; keep the existing CLK 0 replay format intact.
+  task sample_boot;
+    begin
+      if (boot_fd)
+        $fdisplay(boot_fd,"%b %0d %h %h %h %h %h %h %h",rst_n,dut.dsp_core.pc_fsm.state,
+                  dut.pm_addr,dut.dsp_core.program_counter.pc_addr_reg,
+                  dut.dsp_core.pm_addr_ff,dut.dsp_core.pm_addr_c2,
+                  dut.dsp_core.pm_inst_bus,dut.pm_data,dut.dsp_core.register_file.theRF[3]);
+    end
+  endtask
+
   initial begin
     if (!$value$plusargs("cycles=%d",limit)) $finish;
+    if ($test$plusargs("startup")) boot_fd = $fopen("startup.trace","w");
     events_only = $test$plusargs("events_only");
     guard_irq = $test$plusargs("guard_irq");
+    queue_irq = $test$plusargs("queue_irq");
+    for (i=0; i<6; i=i+1) pending[i] = 0;
     guard_state = PASS;
     cycle = 0;
     stimulus = 0;
@@ -207,7 +255,8 @@ module dsp_top_tb;
     force dut.boot_finish_flag = 1'b0;
     force dut.pm_data_sel = 32'h81000000;
     #1 rst_n = 0;
-    repeat (3) tick;
+    if (boot_fd) begin #1; sample_boot; end
+    repeat (3) begin tick; sample_boot; end
     rst_n = 1;
     force dut.boot_finish_flag = 1'b1;
     tick;
@@ -236,15 +285,20 @@ module dsp_top_tb;
     $readmemh("dm1_5.hex",dut.mem.dm12kx24.dm5.mem_array,0,255);
     $readmemh("regs.hex",regs,0,31);
     for(i=0;i<32;i=i+1) dut.dsp_core.register_file.theRF[i] = regs[i];
+    sample_boot;
     tick;
+    sample_boot;
     tick;
     release dut.pm_data_sel;
     #1;
+    if (boot_fd) $fclose(boot_fd);
     last_edges = edges;
     for(cycle=0;cycle<=limit;cycle=cycle+1) begin
       if(cycle>0) begin
         if (stimulus != 0) begin
           if ($fscanf(stimulus,"%h",pins) != 1) $finish;
+          if (queue_irq) drive_edges;
+          else driven = pins;
         end
         tick;
       end

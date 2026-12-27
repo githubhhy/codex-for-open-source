@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import asip
-from sim.assembler import assemble, _encode_image
+from sim.assembler import assemble, assemble_scheduled
 from sim.engine import Simulation, TOOLS
 from sim.golden import Reference
 from sim.verify_branches import agu_cases, controls, dependencies, check_control, check_data
@@ -23,7 +23,7 @@ class BranchTests(unittest.TestCase):
         cls.cases = {c.name: c for c in (*controls(8675309), *dependencies())}
 
     def trace(self, source):
-        image = _encode_image(source)  # exercise raw silicon diagnostics
+        image = assemble(source)  # exercise raw silicon diagnostics
         self.sim.reset(image)
         frames = [self.sim.frame, *self.sim.run(150)]
         self.assertTrue(self.sim.reason)
@@ -103,7 +103,7 @@ class BranchTests(unittest.TestCase):
             if case.gap not in (2, 4, 5):
                 continue
             with self.subTest(name=case.name):
-                image = _encode_image(case.source)
+                image = assemble(case.source)
                 self.sim.reset(image)
                 list(self.sim.run(case.checkpoint))
                 self.sim.verify_dm()
@@ -122,8 +122,8 @@ class BranchTests(unittest.TestCase):
             with self.subTest(op=op):
                 source = "butterfly.s7 4,4\n" + "nop\n"*4
                 conflict = op.split()[0] not in ("mul", "jmp", "set")
-                self.assertEqual(bool(_encode_image(source+op).warnings), conflict)
-                self.assertFalse(_encode_image(source+"nop\n"+op).warnings)
+                self.assertEqual(bool(assemble(source+op).warnings), conflict)
+                self.assertFalse(assemble(source+"nop\n"+op).warnings)
 
     def test_repeat_count_and_reset(self):
         src = (".reg r8,4\n.reg r12,17\nloop: jmp.d3 sink\nnop\nnop\nmove.s7 r12,acr1\n"
@@ -149,7 +149,7 @@ class BranchTests(unittest.TestCase):
                                  ["BUTTERFLY-IMM"] if hazard else [])
                 self.assertEqual([(a, int(v, 16)) for f in frames for b, a, w, v in f.accesses if b and w],
                                  [(11 if distance == 3 else 0, 24), (12 if distance == 4 else 1, 16)])
-                image = assemble(src)
+                image = assemble_scheduled(src)
                 self.assertEqual(sum(image.padding.values()), 5-distance if hazard else 0)
                 self.sim.reset(image)
                 list(self.sim.run(60))
@@ -161,13 +161,13 @@ class BranchTests(unittest.TestCase):
         prefix = "butterfly.s7 4,4\nnop\nnop\n"
         for op in ("add r6,r1,r3", "add r6,r1,0", "set r4,0", "cmp r2,0", "asl r1,r2,0", "jmp r4"):
             with self.subTest(op=op):
-                self.assertFalse(assemble(prefix+op).padding)
+                self.assertFalse(assemble_scheduled(prefix+op).padding)
         for op in ("set r4,22", "set ar1,5", "subn r1,-1,r3", "cmp r4,4096", "asl r1,r2,3",
                    "setb fl0,0", "clrb fl0,1", "andf 3", "jmp done", "sleep 6"):
             with self.subTest(op=op):
-                self.assertEqual(assemble(prefix+op+"\ndone: nop").padding, {4: 2})
+                self.assertEqual(assemble_scheduled(prefix+op+"\ndone: nop").padding, {4: 2})
         # Two flush clocks after the final slot charge against the reservation.
-        image = assemble("jmp.d1 target\nbutterfly.s7 4,4\nnop\nnop\ntarget: addn r5,r5,9")
+        image = assemble_scheduled("jmp.d1 target\nbutterfly.s7 4,4\nnop\nnop\ntarget: addn r5,r5,9")
         self.assertEqual(image.padding, {5: 2})
 
     def test_cli_indirect(self):
@@ -175,7 +175,7 @@ class BranchTests(unittest.TestCase):
             asm, out = Path(tmp)/"path.asm", Path(tmp)/"result.json"
             asm.write_text(self.cases["MOVE-ST_indirect_d3_pad0"].source, encoding="utf8")
             err = io.StringIO()
-            with patch("sys.argv", ["asip.py", str(asm), "--json", str(out)]), \
+            with patch("sys.argv", ["asip.py", str(asm), "--schedule", "--json", str(out)]), \
                     redirect_stderr(err), redirect_stdout(io.StringIO()):
                 self.assertEqual(asip.run(), 0)
             result = json.loads(out.read_text(encoding="utf8"))

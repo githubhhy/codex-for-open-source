@@ -174,5 +174,6 @@ class Independent(unittest.TestCase):
                     sim.reset(assemble(src))
                     list(sim.run(30))
                     self.assertTrue(sim.reason)
-                    self.assertEqual(sim.frame.values[36:38], ("0001",)*2)
-                    self.assertEqual(sum(sim.program.padding.values()), int(gap == 0))
+                    self.assertEqual(sim.frame.values[36:38], ("0001" if gap else "0000",)*2)
+                    self.assertFalse(sim.program.padding)
+                    self.assertEqual(bool(sim.pipeline_risks), gap == 0)

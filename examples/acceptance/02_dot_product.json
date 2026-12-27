@@ -1,0 +1,8 @@
+{
+  "program": "../02_dot_product.asm",
+  "reference": "清零后依次累加 4×7、5×8、6×9。",
+  "x_dm": true,
+  "cycles": 21,
+  "writes": {"ACR0": [0, 28, 68, 122], "DM0": [], "DM1": [[8, 122]]},
+  "final": {"ACR0": 122, "R3": 122, "DM1[8]": 122, "AR0": 3, "AR1": 3, "LOOPN": 0}
+}

@@ -21,6 +21,10 @@ class MemoryIntegration(unittest.TestCase):
         first = self.sim.reset(program)
         frames = [first, *self.sim.run(2000)]
         self.assertTrue(self.sim.reason)
+        for prev, curr in zip(frames, frames[1:]):
+            self.assertEqual(curr.pipeline.pc_reg, prev.fetch, curr.cycle)
+            self.assertEqual(curr.pipeline.pm_latch, prev.fetch, curr.cycle)
+            self.assertEqual(curr.pc, prev.pipeline.pm_latch, curr.cycle)
         for frame in frames:
             addr = frame.pm_address
             # Independently check both sides against the original PM image.

@@ -6,7 +6,7 @@ from pathlib import Path
 from random import Random
 import tempfile
 
-from .assembler import assemble
+from .assembler import assemble_scheduled
 from .engine import TOOLS
 from .interrupts import Pulse, VECTORS, activity, capture_pins, diagnose
 from .verify_interrupts import compare
@@ -115,7 +115,7 @@ def verify(cross=False, report=None, seed=20261226):
         iv = compile_top(work, "icarus")
         vl = compile_verilator(work) if cross else None
         for case in cases(seed):
-            image = assemble(case.source())
+            image = assemble_scheduled(case.source())
             stimulus = [Pulse(case.pin, 32, 1)]
             frames = capture_pins(work, iv, image, stimulus, 100)
             if vl:

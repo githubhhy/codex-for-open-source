@@ -1,7 +1,9 @@
 `timescale 1ns/1ps
+`include "./system_defines/senior_defines.vh"
 module bridge;
   localparam NOP = 32'h81000000;
   reg clk = 0, rst_n = 1, fetch = 0;
+  reg show_startup, image_ready = 0, p1_valid = 0;
   reg [31:0] pm[0:1407];
   wire [31:0] instruction;
   reg [23:0] dm0[0:65535], dm1[0:65535];
@@ -49,6 +51,10 @@ module bridge;
 
   `include "memory.vh"
 
+  // A zero address is also the reset value. Only associate P1 with code
+  // after the memory clock has sampled an address from the loaded image.
+  always @(posedge core_clk) p1_valid <= rst_n && image_ready && mem_en;
+
   integer i, count, kind, addr, file, rc;
   reg [31:0] value;
   task tick;
@@ -77,9 +83,62 @@ module bridge;
     cpu.MAC.acr0_sig[55:48],cpu.MAC.acr1_sig[55:48],
     cpu.MAC.acr2_sig[55:48],cpu.MAC.acr3_sig[55:48],upper_sr
   };
+  // Optional debugger sideband. Sample enables BEFORE the active edge;
+  // values come from the ordinary post-edge snapshot, including X/Z.
+  integer track_writes;
+  wire [4:0] rd = cpu.id_o_rf_ctrl`RF_WRITE_REG_SEL;
+  wire [4:0] rd_dm = cpu.id_o_rf_ctrl`RF_WRITE_REG_SEL_DM;
+  wire [4:0] rd_e1 = cpu.id_o_rf_ctrl_E1`RF_WRITE_REG_SEL;
+  wire e1_write = cpu.condition_check_ff_E1 && cpu.id_o_rf_ctrl_E1`RF_WRITE_REG_EN;
+  wire late_port = (cpu.instruction_decoder.pipeline_logic.pipeline_type_p6 == `ID_E2_PIPE)
+                   && cpu.instruction_decoder.pipeline_logic.E2_write_at_p6_p6;
+  wire conv_selected = cpu.instruction_decoder.pipeline_logic.pipeline_type_p5 == `ID_CONV_PIPE;
+  reg [1:0] conv_delay = 0;
+  reg [31:0] wr5 = 0, wr6 = 0;
+  reg [3:0] acr_write = 0;
+  reg conv_write = 0;
+  always @(posedge core_clk) begin
+    if (track_writes) begin
+      conv_delay <= {conv_delay[0], conv_selected};
+      conv_write <= conv_delay[1];
+      wr5 <= 0;
+      wr6 <= 0;
+      acr_write <= 0;
+      if (fetch && !halted) begin
+        // Respect register_file's arbitration when E1 and P6 coincide.
+        if (cpu.condition_check_ff && cpu.id_o_rf_ctrl`RF_WRITE_REG_EN) begin
+          if (e1_write && rd_e1 == rd) ;
+          else if (late_port) wr6[rd] <= 1;
+          else wr5[rd] <= 1;
+        end
+        if (cpu.condition_check_ff && cpu.id_o_rf_ctrl`RF_WRITE_REG_EN_DM && rd != rd_dm)
+          wr5[rd_dm] <= 1;
+        if (e1_write && ((rd_e1 != rd_dm) || rd_e1 == 0)) wr5[rd_e1] <= 1;
+        if (cpu.MAC.condition_check_i) begin
+          if (cpu.MAC.ctrl_c2`MAC_HACR0 || cpu.MAC.ctrl_c2`MAC_LACR0) acr_write[0] <= 1;
+          if (cpu.MAC.ctrl_c2`MAC_HACR1 || cpu.MAC.ctrl_c2`MAC_LACR1) acr_write[1] <= 1;
+          if (cpu.MAC.ctrl_c2`MAC_HACR2 || cpu.MAC.ctrl_c2`MAC_LACR2) acr_write[2] <= 1;
+          if (cpu.MAC.ctrl_c2`MAC_HACR3 || cpu.MAC.ctrl_c2`MAC_LACR3) acr_write[3] <= 1;
+        end
+      end
+    end
+  end
   task snapshot;
     begin
+      if (!fetch)
+        $display("B %b %0d %b %b",rst_n,cpu.pc_fsm.state,image_ready,p1_valid);
       report_memory;
+      // Data and control buses after the edge. These are not write enables.
+      $display("T %h %h %b %b %b %b %b %b %b %b %b %b %b",
+               cpu.program_counter.pc_addr_reg, cpu.pm_addr_ff,
+               cpu.instruction_decoder.pipeline_logic.pipeline_type_p3,
+               cpu.instruction_decoder.pipeline_logic.pipeline_type_p4,
+               cpu.instruction_decoder.pipeline_logic.pipeline_type_p5,
+               cpu.instruction_decoder.pipeline_logic.pipeline_type_p6,
+               late_port, cpu.condition_check, cpu.condition_check_p5,
+               cpu.selected_op_a, cpu.selected_op_b, cpu.alu_data_bus_unr, cpu.mac_data_bus_unr);
+      if (track_writes && (wr5 || wr6 || acr_write))
+        $display("W %h %h %h %h",wr5,wr6,conv_write ? 4'd0 : acr_write,conv_write ? acr_write : 4'd0);
       $write("S %h %h %b %b %h",pc,cpu.pm_addr_c2,cpu.nopmux_sel,sleep,cpu.pm_inst_bus);
       if (^registers === 1'bx) $display(" B%b",registers);
       else $display(" H%h",registers);
@@ -87,7 +146,33 @@ module bridge;
     end
   endtask
 
+  task startup_stop;
+    begin
+      if (show_startup) begin
+        snapshot;
+        rc=$fscanf(32'h80000000,"%d",count);
+        while (rc==1 && count == -1) begin
+          dump_banks;
+          rc=$fscanf(32'h80000000,"%d",count);
+        end
+        if (rc!=1 || count!=1) $finish;
+      end
+    end
+  endtask
+
   initial begin
+    track_writes = $test$plusargs("track_writes");
+    show_startup = $test$plusargs("startup");
+    for(i=0;i<32;i=i+1) peripheral[i]=0;
+    #1 rst_n=0;
+    if (show_startup) begin
+      #1; // settle asynchronous reset before the first rising edge
+      startup_stop;
+    end
+    repeat(3) begin tick; startup_stop; end
+    rst_n=1;
+    tick; // s15 -> s16, keep the boot NOP
+    // Both memory models are uninitialized until the same preload point.
     for(i=0;i<1408;i=i+1) pm[i]=NOP;
     valid0 = 0;
     valid1 = 0;
@@ -96,11 +181,6 @@ module bridge;
       valid1 = {65536{1'b1}};
     end else
       for(i=0;i<1536;i=i+1) begin dm0[i]=0; dm1[i]=0; end
-    for(i=0;i<32;i=i+1) peripheral[i]=0;
-    #1 rst_n=0;
-    repeat(3) tick;
-    rst_n=1;
-    tick; // s15 -> s16, keep the boot NOP
     file=$fopen("image.txt","r");
     if (!file) $finish;
     while ($fscanf(file,"%d %h %h",kind,addr,value)==3) begin
@@ -115,7 +195,10 @@ module bridge;
 `ifndef ASIP_FAST
     preload_banks;
 `endif
+    image_ready=1;
+    startup_stop;
     tick; // s16 -> s0, SRAM samples address 0
+    startup_stop;
     tick; // instruction 0 reaches decode
     fetch=1; #1;
     snapshot;

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import tempfile
 
-from .assembler import assemble
+from .assembler import assemble_scheduled
 from .engine import TOOLS
 from .interrupts import Pulse, activity, capture_pins, diagnose
 from .verify_interrupts import compare
@@ -47,7 +47,8 @@ class Flow:
             lines += [f"addn r6,r6,{i}" for i in range(13, 13+self.size)]
         lines += ["dest: addn r6,r6,19"]
         lines += [f"addn r6,r6,{i}" for i in range(20, 32)]
-        return assemble("\n".join(lines + ["set r7,77", "park: jmp park"]))
+        # Reproduce the historical IRQ input timing, including the MOVE gap.
+        return assemble_scheduled("\n".join(lines + ["set r7,77", "park: jmp park"]))
 
     def writes(self):
         body = list(range(13, 13+self.size))

@@ -2,3 +2,11 @@
 *.pyc binary
 *.png binary
 *.cmd text eol=crlf
+
+# Acceptance reports fingerprint the raw bytes of the engine, cases and programs.
+/sim/*.py text eol=lf
+/sim/bridge.v text eol=lf
+/sim/memory.vh text eol=lf
+/examples/*.asm text eol=lf
+/examples/acceptance/*.json text eol=lf
+/examples/diagnostics/*.json text eol=lf

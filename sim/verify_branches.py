@@ -7,7 +7,7 @@ from pathlib import Path
 from random import Random
 import tempfile
 
-from .assembler import assemble, _encode_image
+from .assembler import assemble
 from .engine import NAMES, Simulation, TOOLS
 from .golden import Reference
 from .verify_pipeline import PAIRS
@@ -194,7 +194,7 @@ def verify(cross=False, report=None, seed=20261226):
         iv = compile_top(work, "icarus")
         vl = compile_verilator(work) if cross else None
         for case in (*controls(seed), *dependencies(), *agu_cases()):
-            image = _encode_image(case.source)  # exact spacing for the hardware probe
+            image = assemble(case.source)
             ref = Reference().run(case.source)
             sim.reset(image)
             frames = [sim.frame, *sim.run(case.checkpoint or 150)]

@@ -14,7 +14,6 @@ wire [23:0] early0, early1, normal0, normal1;
   reg [23:0] rf0, rf1, data0, data1;
   always @(posedge core_clk) begin
     if (mem_en) fetched <= pc[10:0] < 1408 ? pm[pc[10:0]] : 0;
-    pm_reg <= fetched;
     if (ce0) begin
       if (a0 >= 1536) rf0 <= 0;
       else begin
@@ -29,8 +28,19 @@ wire [23:0] early0, early1, normal0, normal1;
         rf1 <= we1 ? w1 : dm1[a1];
       end
     end
-    data0 <= rf0;
-    data1 <= rf1;
+  end
+  // Match tb_memories' registered outputs during reset. The SRAM words
+  // and unregistered outputs remain unknown until written or read.
+  always @(posedge core_clk or negedge rst_n) begin
+    if (!rst_n) begin
+      pm_reg <= 0;
+      data0 <= 0;
+      data1 <= 0;
+    end else if (!halted) begin
+      pm_reg <= fetched;
+      data0 <= rf0;
+      data1 <= rf1;
+    end
   end
   assign pm_bus = pm_reg;
   assign early0 = rf0;

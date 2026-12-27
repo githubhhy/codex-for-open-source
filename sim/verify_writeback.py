@@ -7,7 +7,7 @@ from pathlib import Path
 from random import Random
 import tempfile
 
-from .assembler import assemble, _encode_image
+from .assembler import assemble, assemble_scheduled
 from .engine import NAMES, Simulation, TOOLS
 from .golden import Reference
 from .verify_top import compare_trace, compile_top, reference_trace
@@ -139,7 +139,7 @@ def verify(cross=False, report=None, seed=20261226):
         vl = compile_verilator(work) if cross else None
         for case in cases(seed):
             for mode in (("rtl_probe", "compiled") if case.risk else ("compiled",)):
-                image = _encode_image(case.source) if mode == "rtl_probe" else assemble(case.source)
+                image = assemble(case.source) if mode == "rtl_probe" else assemble_scheduled(case.source)
                 if sum(image.padding.values()) != int(mode == "compiled" and bool(case.risk)):
                     raise RuntimeError(f"{case.name} 调度间隔异常")
                 sim.reset(image)

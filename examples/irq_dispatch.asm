@@ -1,6 +1,6 @@
 ; python -B -X utf8 asip.py examples/irq_dispatch.asm --irq INT0@32x1 --limit 100
 ; INT0 唤醒后从硬件栈返回，再通过计算得到的地址调用子程序。
-; 三处 MOVE 后的读取由汇编器补拍，最后一处跨越 CALL 的延迟槽。
+; 三处 MOVE 后的读取可能使用旧值，最后一处跨越 CALL 的延迟槽。旧报告需显式加 --schedule。
 .reg r1,9
 .reg r2,7
 .reg r4,base

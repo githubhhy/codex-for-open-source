@@ -414,6 +414,15 @@ def _nonzero_immediate(word):
     return False
 
 
+def dual_load_targets(word):
+    """The two destination fields are packed differently in DBLLD and MULDBLLD."""
+    if matches(word, "dblld"):
+        return (word >> 17 & 31, word >> 12 & 31)
+    if matches(word, "muldblld"):
+        return (word >> 2 & 31, (word >> 17 & 28) | (word & 3))
+    return ()
+
+
 def pipeline_hazard(prev, word, distance):
     """Decode dependencies using elapsed clocks, including flushed words."""
     if prev is None or word is None or not 1 <= distance <= PIPELINE_WINDOW:
@@ -431,13 +440,13 @@ def pipeline_hazard(prev, word, distance):
     if prev >> 22 in _P6_PREFIXES:
         dest = prev >> 17 & 31
         stale = reads_gpr(word, dest)
-        if matches(word, "dblld") or matches(word, "muldblld"):
-            second = word >> 12 & 31 if matches(word, "dblld") else (word >> 17 & 28) | (word & 3)
+        if targets := dual_load_targets(word):
+            second = targets[1]
             extra = f"，同时可能读到 R{dest} 旧值" if stale else ""
-            return "P6-DUAL", f"长运算与双载入同拍写回，第二路 R{second} 可能漏写{extra}，建议间隔一条 NOP"
+            return "P6-DUAL", f"长运算与双载入同拍写回，第二路 R{second} 可能漏写{extra}"
         if stale:
             code = "MOVE-ST" if matches(prev, "move_3") and matches(word, "st") else "P6-RAW"
-            return code, f"长运算结果尚不可用，后条指令可能读到 R{dest} 旧值，建议间隔一条 NOP"
+            return code, f"长运算结果尚不可用，后条指令可能读到 R{dest} 旧值"
     if matches(prev, "set_2") and (prev >> 17 & 31) in (SPR["stp0"], SPR["stp1"]):
         if matches(word, "conv"):
             ports = ((word >> 12 & 3, word >> 14 & 7), (word >> 7 & 3, word >> 9 & 7))
@@ -446,7 +455,7 @@ def pipeline_hazard(prev, word, distance):
         else:
             return None
         if any(ar < 2 and mode in (2, 3, 5, 7) for ar, mode in ports):
-            return "STP-DUAL", "设置 STP 后立即双路寻址可能使用旧步长，建议间隔一条 NOP"
+            return "STP-DUAL", "设置 STP 后立即双路寻址可能使用旧步长"
     return None
 
 
@@ -552,10 +561,8 @@ def _encode_image(source, _padding=None):
 
 def _writes_gpr(word, regno):
     """Kill a known indirect target whenever the register might be overwritten."""
-    if matches(word, "dblld"):
-        return regno in (word >> 17 & 31, word >> 12 & 31)
-    if matches(word, "muldblld"):
-        return regno in (word >> 2 & 31, (word >> 17 & 28) | (word & 3))
+    if targets := dual_load_targets(word):
+        return regno in targets
     if matches(word, "mulld") or matches(word, "macld"):
         return regno == (word >> 2 & 31)
     if (word >> 17 & 31) != regno:
@@ -814,8 +821,13 @@ def _required_padding(image, edges):
 
 
 def assemble(source):
-    """Compile a single relocatable instruction image for every frontend."""
-    original = _encode_image(source)
+    """Encode exactly the supplied instructions. Diagnostics never change the image."""
+    return _encode_image(source)
+
+
+def assemble_scheduled(source):
+    """Explicit compiler experiment for comparing a different, rescheduled image."""
+    original = assemble(source)
     image = original
     physical = {line: pc for pc, line in original.lines.items()}
     padding = {}

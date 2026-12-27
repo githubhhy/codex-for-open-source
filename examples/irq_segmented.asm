@@ -1,5 +1,5 @@
 ; 与 irq_resources.asm 计算相同，分成四段各八轮，增加 15 个程序字。
-; INT0 在第 30、70、110、150 拍触发，使用 --irq-guard --irq-deadline 34 --limit 260。
+; INT0 在第 30、70、110、150 拍触发，旧报告用 --schedule --irq-guard --irq-deadline 34 --limit 260。
 .dm0 0,10,2
 .dm1 0,20,4
 .reg r8,8
@@ -28,7 +28,7 @@ addn r6,r6,8
 butterfly.s7 4,4
 addn r6,r6,9
 addn r6,r6,10
-addn r6,r6,11   ; 汇编器在这里补两拍，避免立即数偏移 DM1 的写地址
+addn r6,r6,11   ; 此处的立即数会影响蝶形的 DM1 写地址
 addn r6,r6,12
 addn r6,r6,13
 ld r1,dm0(0)

@@ -1,7 +1,7 @@
 import re
 import unittest
 
-from sim.assembler import CORE, ROOT, PREFIX, ALU, SHIFTS, AssemblyError, assemble, _encode_image
+from sim.assembler import CORE, ROOT, PREFIX, ALU, SHIFTS, AssemblyError, assemble
 from sim.engine import Simulation, NAMES
 
 
@@ -10,6 +10,16 @@ def example(name):
 
 
 class Assembly(unittest.TestCase):
+    def test_sr_symbolic_names_and_register_namespaces(self):
+        for i, name in enumerate(NAMES[36:]):
+            with self.subTest(name=name):
+                ops = "set {0}, 1\nmove r7, {0}\nmove {0}, r1\nsetb {0}, 0"
+                self.assertEqual(assemble(ops.format(name)).words, assemble(ops.format(f"sr{i}")).words)
+        self.assertNotEqual(assemble("set r2,1").words, assemble("set ar2,1").words)
+        for src in ("set pc,1", "move r1,pc", "ld r0,dm0(sr2++)"):
+            with self.subTest(src=src), self.assertRaises(AssemblyError):
+                assemble(src)
+
     def test_manual_example(self):
         p = assemble("set r1,7\nset r2,#5\nadd r3,r1,r2\nst dm0(0x20),r3\nld r4,dm0(0x20)")
         self.assertEqual(p.hex().split(), "02020007 02040005 41861100 34460020 34080020".split())
@@ -99,7 +109,7 @@ clrb gpio_p0,0""".splitlines()
         expected = set(re.findall(r"^\s*\x60(\w+):\s*begin", decoder, re.M))
         expected = {k.lower() for k in expected if k.lower() in PREFIX} - {"in", "out"}
         reached = set()
-        for word in _encode_image("\n".join(cases)).words.values():
+        for word in assemble("\n".join(cases)).words.values():
             matches = [k for k in expected if re.fullmatch(PREFIX[k].replace("?", "."), f"{word:032b}"[:10])]
             self.assertEqual(len(matches), 1)
             reached.update(matches)
@@ -144,9 +154,10 @@ class Core(unittest.TestCase):
     def test_move_store_hazard(self):
         self.execute("set r1,13\nset r2,9\nmul acr0,r1,r2\nnop\nnop\n"
                      "move.s7 r3,acr0\nst dm0(5),r3\nst dm1(3),r3")
-        self.assertEqual(sum(self.sim.program.padding.values()), 1)
+        self.assertFalse(self.sim.program.padding)
+        self.assertEqual([r["code"] for r in self.sim.pipeline_risks.values()], ["MOVE-ST"])
         self.expect(R3=117)
-        self.assertEqual(self.sim.dm, ({5: "000075"}, {3: "000075"}))
+        self.assertEqual(self.sim.dm, ({5: "000000"}, {3: "000075"}))
 
     def test_flags(self):
         self.execute(example("04"))

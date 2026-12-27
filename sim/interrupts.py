@@ -10,8 +10,8 @@ from .engine import TOOLS
 from .verify_top import compile_top, reference_trace
 
 Frame = namedtuple("Frame", "clk pins edge fetch pc bubble ir sleep mem enable priority flags "
-                   "req src vector ack clear busy sp dm addr data r0 r1 r2 r3 r4 r5 r6 r7 flow butterfly flag_clear guard",
-                   defaults=[0, 0, 0, 0])
+                   "req src vector ack clear busy sp dm addr data r0 r1 r2 r3 r4 r5 r6 r7 flow butterfly flag_clear guard driven",
+                   defaults=[0, 0, 0, 0, None])
 FLOW_NAMES = {1: ("BRANCH", "跳转或调用"), 2: ("REP", "REP 循环"), 3: ("RET", "普通 RET 返回")}
 
 
@@ -59,18 +59,22 @@ def pin_masks(pulses, limit, *, guard=False):
     return pins
 
 
-def capture_pins(work, command, image, pulses, limit, *, guard=False):
+def capture_pins(work, command, image, pulses, limit, *, guard=False, queue=False):
+    if queue and guard:
+        raise ValueError("边沿排队和单引脚保护不能同时启用")
     pins = pin_masks(pulses, limit, guard=guard)
     (work / "pins.hex").write_text("".join(f"{mask:x}\n" for mask in pins[1:]), "ascii")
     args = [*command, "+irq"]
     if guard:
         args.append("+guard_irq")
+    if queue:
+        args.append("+queue_irq")
     rows = reference_trace(work, args, image, limit)
     frames = []
     for t, line in enumerate(rows):
         parts = line.split()
         try:
-            if len(parts) != len(Frame._fields) - int(not guard):
+            if len(parts) != len(Frame._fields) - (0 if queue else 1 if guard else 2):
                 raise ValueError("中断帧字段数不匹配")
             frame = Frame(int(parts[0]), *(int(x, 16) for x in parts[1:]))
             if frame.flow not in range(4) or frame.butterfly not in (0, 1):
@@ -79,6 +83,8 @@ def capture_pins(work, command, image, pulses, limit, *, guard=False):
                 raise RuntimeError("无效的中断标志清除信号")
             if frame.guard not in range(5):
                 raise ValueError("无效的中断保护状态")
+            if queue and (frame.driven not in range(64) or frame.driven.bit_count() > 1):
+                raise ValueError("非法的边沿排队输出")
         except (ValueError, IndexError, TypeError) as exc:
             raise RuntimeError(f"CLK {t} 非法中断帧或含 X/Z · {line}") from exc
         if frame.clk != t or frame.pins != pins[t]:
@@ -92,6 +98,27 @@ def vector_push(first, second, current):
     return (first.ack and first.req and second.ack and not current.ack
             and current.dm == 2 and current.addr == second.sp
             and current.sp == (second.sp + 1) & 0xffff)
+
+
+def _foreign_clears(frames, push, owner):
+    """The two automatic clear strobes can follow a different source even with REQ low."""
+    if owner not in VECTORS or push.fetch != owner:
+        return
+    for f in frames[push.clk:push.clk+2]:
+        prev = frames[f.clk-1]
+        lost = prev.flags & f.flag_clear & ~f.flags
+        for pin in (0, 1):
+            vector = VECTORS[pin]
+            if vector == owner or prev.vector != vector or not lost & (0x20 >> pin):
+                continue
+            # A higher-priority request can already be entering its own ACK
+            # on the second strobe. Its flag falling then is not a lost IRQ.
+            if any(r.req and r.vector == vector for r in (prev, f)):
+                continue
+            enabled = 0x8000 | (0x1000 >> pin)
+            if prev.enable & enabled == enabled and prev.priority & (1 << (2*pin)):
+                yield Issue(f.clk, "FOREIGN_CLEAR", vector,
+                            f"向量 {owner:04X} 压栈期间清除了尚未获应答的 INT{pin} 挂起标志，可能漏服务")
 
 
 def diagnose(frames):
@@ -124,6 +151,8 @@ def diagnose(frames):
             if f.fetch != target:
                 issues.append(Issue(f.clk, "VECTOR_MISS", target,
                                     f"已压栈到 DM1[{f.addr:04X}]，取指地址 {f.fetch:04X} 未转到中断向量"))
+            else:
+                issues.extend(_foreign_clears(frames, f, target))
         # RETI clear is three core clocks after decode. A request first asserted
         # during those stages can interrupt the pending return. Ignore idle clocks.
         active.append(f)
@@ -179,6 +208,48 @@ def _edge_timing(frames, pin, ticks, responses):
     return None if arrivals else groups
 
 
+def _queued_edges(frames, starts, responses):
+    """Match ingress to one-hot deliveries and then to ACKs in delivery order."""
+    pending = [deque() for _ in VECTORS]
+    events, issued = [], []
+    used = [pin for pin, ticks in enumerate(starts) if ticks]
+    if not used:
+        return []
+    first = min(starts[p][0] for p in used)
+    enabled = 0x8000 | sum(0x1000 >> p for p in used)
+    edge = sum(1 << (2*p) for p in used if p < 2)
+    priority = frames[first-1].priority & (enabled & 0x1fff)
+    for f in frames[first-1:]:
+        if (f.enable & enabled != enabled or f.priority & edge != edge
+                or f.priority & enabled & 0x1fff != priority):
+            raise ValueError(f"CLK {f.clk} 排队要求从首个边沿前一拍起保持所用引脚使能、边沿触发及固定优先级")
+        if f.clk < first:
+            continue
+        rising = f.pins & ~frames[f.clk-1].pins
+        for pin in used:
+            if rising & (1 << pin):
+                event = dict(pin=f"INT{pin}", start=f.clk, drive=None, ack=None, vector_clk=None,
+                             latency=None, clear=None, merged=[])
+                events.append(event)
+                pending[pin].append(event)
+        if f.driven:
+            pin = f.driven.bit_length()-1
+            if not pending[pin]:
+                raise RuntimeError(f"CLK {f.clk} INT{pin} 无排队边沿却发生递送")
+            event = pending[pin].popleft()
+            event["drive"] = f.clk
+            issued.append((pin, event))
+    if len(responses) > len(issued):
+        raise RuntimeError("排队模式观察到额外应答，请检查软件置位或其他中断源")
+    for (pin, event), r in zip(issued, responses):
+        if r["vector"] != VECTORS[pin] or r["ack"] < event["drive"]+4:
+            raise RuntimeError(f"CLK {r['ack']} 应答与 INT{pin} 排队递送不匹配")
+        event.update(ack=r["ack"], clear=r["clear"])
+        if r["fetch"] == r["vector"]:
+            event.update(vector_clk=r["push"], latency=r["push"]-event["start"])
+    return events
+
+
 def activity(frames):
     """Describe physical pin transitions and observed core events, not requested pulse counts."""
     starts = [[] for _ in VECTORS]
@@ -198,7 +269,7 @@ def activity(frames):
             reasons = [FLOW_NAMES[f.flow][0]] if f.flow else []
             if f.butterfly:
                 reasons.append("BUTTERFLY")
-            if prev.clear:
+            if prev.clear or (f.driven is not None and not reasons):
                 reasons.append("RETI")
             holds.append(dict(start=f.clk, offer=None, clocks=0, reasons=reasons))
         if f.guard == 1 and holds:
@@ -207,24 +278,33 @@ def activity(frames):
             holds[-1]["offer"] = f.clk
         if f.ack and not prev.ack:
             responses.append(dict(ack=f.clk, vector=f.vector if f.req else prev.vector,
-                                  push=None, fetch=None, clear=None))
+                                  ack_last=f.clk, sources=[], push=None, fetch=None, clear=None,
+                                  depth=None, address=None, resume=None, pop=None))
+        if f.ack and responses:
+            response = responses[-1]
+            response["ack_last"] = f.clk
+            sources = response["sources"]
+            if f.req and (not sources or sources[-1]["vector"] != f.vector):
+                sources.append(dict(clk=f.clk, vector=f.vector))
         if (len(active) == 3 and not active[0].ack and vector_push(active[1], active[2], f)
                 and responses and responses[-1]["ack"] == active[1].clk):
             response = responses[-1]
-            response.update(push=f.clk, fetch=f.fetch)
+            response.update(push=f.clk, fetch=f.fetch, depth=len(stack)+1, address=f.addr, resume=f.data)
             stack.append((f.addr, f.data, response))
         if f.clear:
             last_clear = f.clk
             if stack and active and active[-1].dm == 1:
                 pop = active[-1]
                 if (pop.addr, pop.data) == stack[-1][:2]:
-                    stack.pop()[2]["clear"] = f.clk
+                    stack.pop()[2].update(pop=pop.clk, clear=f.clk)
         active.append(f)
 
     last = frames[-1]
     # Include the pin synchronizer, pending enabled flags and the return refill.
     pending = (last.flags & (last.enable >> 7)) if last.enable & 0x8000 else 0
-    recent = any(f.pins for f in frames[-3:])
+    queued = _queued_edges(frames, starts, responses) if last.driven is not None else None
+    recent = (any(e["clear"] is None or e["latency"] is None for e in queued)
+              if queued is not None else any(f.pins for f in frames[-3:]))
     deferred = [h["start"] for h in holds]
     retained = [f.clk for f in frames[1:] if f.guard == 3 and frames[f.clk-1].guard == 0]
     buffered = [r["push"] for r in responses if r["push"] is not None
@@ -260,10 +340,13 @@ def activity(frames):
         notes.append(dict(code="WINDOW_OPEN", pin=None,
                           message="窗口末尾仍有近期引脚活动、待处理请求、服务或返回过程，建议增大 --limit 复查"))
     timing = None
-    if not opened and len(pins) == 1:
+    if not opened and queued is not None:
+        timing = queued
+    elif not opened and len(pins) == 1:
         pin = next(i for i, ticks in enumerate(starts) if ticks)
         timing = _edge_timing(frames, pin, starts[pin], responses)
     return dict(pins=pins, responses=responses, notes=notes, window_open=opened, edge_timing=timing,
+                queue=queued,
                 deferred=deferred, holds=holds, retained=retained, buffered_pushes=buffered)
 
 
@@ -283,6 +366,11 @@ def alternative(pulses, frames, issues):
         matches = [p for p in pulses if p.pin == pin and p.start+p.width+3 == t]
     elif issue.code in ("SOURCE_CHANGE", "RETI_OVERLAP"):
         matches = [p for p in pulses if p.pin == pin and p.start+3 == t]
+    elif issue.code == "FOREIGN_CLEAR":
+        # Replay only an isolated edge that set the flag two ticks before this clear.
+        matches = [p for p in pulses if p.pin == pin and p.start+4 == t
+                   and not frames[p.start-1].pins & (1 << pin)
+                   and not frames[t-3].flags & (0x20 >> pin)]
     else:
         return None
     if len(matches) != 1:
@@ -293,6 +381,8 @@ def alternative(pulses, frames, issues):
     elif issue.code == "SOURCE_CHANGE":
         # Wait until the first service can reach its vector before a second pin edge.
         new = replace(old, start=t+3)
+    elif issue.code == "FOREIGN_CLEAR":
+        new = replace(old, start=t+1)
     elif issue.code == "RETI_OVERLAP":
         clear = next((f.clk for f in frames[t:] if f.clear), None)
         if clear is None:
@@ -327,21 +417,23 @@ class Capture:
                          for r in self.frames if r.dm])
 
 
-def simulate(program, pulses, limit, *, replay=False, guard=False):
+def simulate(program, pulses, limit, *, replay=False, guard=False, queue=False):
     pulses = tuple(pulses)
     validate(pulses, limit, guard=guard)
-    if guard and replay:
-        raise ValueError("中断保护和调整输入对照不能同时使用")
+    if sum((guard, replay, queue)) > 1:
+        raise ValueError("中断保护、边沿排队和调整输入对照不能同时使用")
     TOOLS.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=TOOLS, prefix="asip-pins-") as tmp:
         work = Path(tmp)
         command = compile_top(work, "icarus")
 
-        def run(schedule, guarded=False):
-            frames = capture_pins(work, command, program, schedule, limit, guard=guarded)
+        def run(schedule, guarded=False, queued=False):
+            frames = capture_pins(work, command, program, schedule, limit, guard=guarded, queue=queued)
             return Capture(schedule, frames, diagnose(frames))
 
         original = run(pulses)
+        if queue:
+            return original, run(pulses, queued=True)
         if guard:
             return original, run(pulses, guarded=True)
         other = alternative(pulses, original.frames, original.issues) if replay else None

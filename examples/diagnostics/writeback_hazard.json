@@ -1,0 +1,7 @@
+{
+  "program": "../writeback_hazard.asm",
+  "reference": "用于复现错误。双载入应写回 33 和 44，前一条 MOVE 与双载入发生端口竞争。",
+  "checkpoints": {"10": {"R3": 63, "R4": 33, "R5": 44}},
+  "writes": {"R5": [44]},
+  "final": {"R5": 44, "R6": 45, "R7": 45}
+}

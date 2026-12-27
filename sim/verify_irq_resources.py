@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import tempfile
 
-from .assembler import assemble
+from .assembler import assemble_scheduled
 from .engine import TOOLS
 from .interrupts import Pulse, VECTORS, activity, capture_pins, diagnose
 from .verify_interrupts import compare
@@ -203,7 +203,7 @@ def verify(cross=False, report=None):
         iv = compile_top(work, "icarus")
         vl = compile_verilator(work) if cross else None
         for p in programs():
-            image = assemble(p.source())
+            image = assemble_scheduled(p.source())
             limit = 4*p.count+132 if p.kind == "loop" else 95
 
             def run(pulses, guard=False):

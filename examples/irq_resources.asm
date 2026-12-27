@@ -1,5 +1,5 @@
 ; INT0@18x1 打断蝶形，或 INT0@30x1、INT0@37x1、INT0@50x1 打断长循环。
-; 加 --irq-guard --limit 260 对照。保护结果 R1…4 = 12、8、24、16，R6 = 2075。
+; 旧报告加 --schedule --irq-guard --limit 260 对照。保护结果 R1…4 = 12、8、24、16，R6 = 2075。
 .dm0 0,10,2
 .dm1 0,20,4
 .reg r8,32
@@ -28,7 +28,7 @@ addn r6,r6,8
 butterfly.s7 4,4
 addn r6,r6,9
 addn r6,r6,10
-addn r6,r6,11   ; 汇编器在这里补两拍，避免立即数偏移 DM1 的写地址
+addn r6,r6,11   ; 此处的立即数会影响蝶形的 DM1 写地址
 addn r6,r6,12
 addn r6,r6,13
 ld r1,dm0(0)

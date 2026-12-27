@@ -1,0 +1,199 @@
+{
+  "type": "asip-acceptance-v1",
+  "passed": 0,
+  "cases": [
+    {
+      "case": "fir_q12.json",
+      "status": "运行中",
+      "outcome": "FAIL",
+      "case_sha256": "50105beaae3dccaf99a57f1130dd19c53c9e52eec5f1c4967a7df6c471a107e0",
+      "program": "fir_q12.asm",
+      "source_sha256": "ac820198f9bf4342ce211df17f9fc012405dfafe9c2802953c9e1d7aa6afbc1a",
+      "reference": "用于复现错误。四轮累加 −9728 右移 12 位应存入 −3，但原顺序提前读取了 R3。",
+      "format": "整数",
+      "x_dm": true,
+      "limit": 10000,
+      "stop": "drain",
+      "expected_cycles": null,
+      "padding": {},
+      "warnings": [
+        "第 18 行 · 长运算结果尚不可用，后条指令可能读到 R3 旧值"
+      ],
+      "assembly": "source",
+      "checks": [
+        {
+          "cycle": 17,
+          "kind": "写入 #1",
+          "target": "DM1[8]",
+          "expected": -3,
+          "tolerance_lsb": 0,
+          "actual": 0,
+          "hex": "000000",
+          "error_lsb": 3,
+          "passed": false
+        }
+      ],
+      "previews": 17,
+      "results": 21,
+      "cycles": 17,
+      "write_counts": {
+        "DM1": 1
+      },
+      "startup_cycles": 6,
+      "failure": {
+        "cycle": 17,
+        "message": "写入 #1 DM1[8] 预期 -3 ± 0 LSB，实际 0 (0x000000)",
+        "decode_cycle": 15,
+        "pc": 9,
+        "line": 18,
+        "context": [
+          {
+            "pc": 8,
+            "line": 17,
+            "word": "00C61700"
+          },
+          {
+            "pc": 9,
+            "line": 18,
+            "word": "34470008"
+          },
+          {
+            "pc": 10,
+            "line": 19,
+            "word": "44403000"
+          }
+        ],
+        "last_source": {
+          "cycle": 16,
+          "pc": 10,
+          "line": 19
+        }
+      },
+      "pipeline_risks": [
+        {
+          "code": "MOVE-ST",
+          "producer": 8,
+          "consumer": 9,
+          "first_cycle": 15,
+          "distance": 1,
+          "count": 1,
+          "message": "长运算结果尚不可用，后条指令可能读到 R3 旧值"
+        }
+      ],
+      "error": "CLK 17 · PC 0009 · 第 18 行 · 译码 CLK 15 · 写入 #1 DM1[8] 预期 -3 ± 0 LSB，实际 0 (0x000000)"
+    },
+    {
+      "case": "writeback_hazard.json",
+      "status": "运行中",
+      "outcome": "FAIL",
+      "case_sha256": "895126f1a42d8f2ddb76cb7acf252d60dbb5cb0b587dd027c6e857fbd09515bd",
+      "program": "writeback_hazard.asm",
+      "source_sha256": "0513c2e676017838efce1e92adcf3b2e38ccca4a8f66ca22e0fd510a70239beb",
+      "reference": "用于复现错误。双载入应写回 33 和 44，前一条 MOVE 与双载入发生端口竞争。",
+      "format": "整数",
+      "x_dm": false,
+      "limit": 10000,
+      "stop": "drain",
+      "expected_cycles": null,
+      "padding": {},
+      "warnings": [
+        "第 15 行 · 长运算与双载入同拍写回，第二路 R5 可能漏写"
+      ],
+      "assembly": "source",
+      "checks": [
+        {
+          "cycle": 10,
+          "kind": "检查点",
+          "target": "R3",
+          "expected": 63,
+          "tolerance_lsb": 0,
+          "actual": 63,
+          "hex": "00003F",
+          "error_lsb": 0,
+          "passed": true
+        },
+        {
+          "cycle": 10,
+          "kind": "检查点",
+          "target": "R4",
+          "expected": 33,
+          "tolerance_lsb": 0,
+          "actual": 33,
+          "hex": "000021",
+          "error_lsb": 0,
+          "passed": true
+        },
+        {
+          "cycle": 10,
+          "kind": "检查点",
+          "target": "R5",
+          "expected": 44,
+          "tolerance_lsb": 0,
+          "actual": 23,
+          "hex": "000017",
+          "error_lsb": -21,
+          "passed": false
+        }
+      ],
+      "previews": 10,
+      "results": 3,
+      "cycles": 10,
+      "write_counts": {
+        "R5": 0
+      },
+      "startup_cycles": 6,
+      "failure": {
+        "cycle": 10,
+        "message": "检查点 R5 预期 44 ± 0 LSB，实际 23 (0x000017)",
+        "decode_cycle": 6,
+        "pc": 6,
+        "line": 15,
+        "context": [
+          {
+            "pc": 5,
+            "line": 14,
+            "word": "00C60700"
+          },
+          {
+            "pc": 6,
+            "line": 15,
+            "word": "25085820"
+          },
+          {
+            "pc": 7,
+            "line": 16,
+            "word": "404C5001"
+          }
+        ],
+        "last_source": {
+          "cycle": 9,
+          "pc": 9,
+          "line": 18
+        }
+      },
+      "pipeline_risks": [
+        {
+          "code": "P6-DUAL",
+          "producer": 5,
+          "consumer": 6,
+          "first_cycle": 6,
+          "distance": 1,
+          "count": 1,
+          "message": "长运算与双载入同拍写回，第二路 R5 可能漏写"
+        }
+      ],
+      "error": "CLK 10 · PC 0006 · 第 15 行 · 译码 CLK 6 · 检查点 R5 预期 44 ± 0 LSB，实际 23 (0x000017)"
+    }
+  ],
+  "environment": {
+    "python": "3.12.4",
+    "memory": "compare",
+    "debugger": "macro",
+    "simulator_sha256": "45e25e8def3bc9092fffeeb70fbf4507d08866bdb0c2785eca620cffde9f08df",
+    "filelist_sha256": "0a0a537d99e91cd7ce38d11fe3663759b684d555a644218ddc621fe24634e81e",
+    "rtl_files": 67,
+    "rtl_sha256": "c529e98585f496bb456ed5b5681b0a7d3f1ab409265ff4789cc346f43e4baaa4",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "vvp": "Icarus Verilog runtime version 12.0 (stable) ()"
+  }
+}
