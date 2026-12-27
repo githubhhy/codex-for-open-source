@@ -16,6 +16,7 @@ python -B -X utf8 asip.py examples/irq_sleep.asm --irq INT0@22x3 --limit 100 --i
 |---|---|---|
 | SHORT_ACK | 一段应答开始时请求已撤销 | 若能唯一定位 INT0 或 INT1 的电平脉冲，将它延长 1 拍 |
 | SOURCE_CHANGE | 连续应答且请求有效时来源变化 | 将后来的脉冲推迟至检测拍之后 3 拍 |
+| FOREIGN_CLEAR | 已确认压栈并取到本路向量，但压栈拍或下一拍清掉了另一条未获应答的 INT0/1 边沿标志 | 仅当能定位到清除前 4 拍的独立边沿，才将它推迟到清除后 1 拍 |
 | RETI_OVERLAP | RETI 清除时或之前两个内核拍出现新请求 | 将后来的脉冲推迟至清除后 1 拍 |
 | BRANCH_OVERLAP | 请求在跳转或调用尚未结束时被采样，应答开始时仍有效 | 保留原始输入，可用单引脚保护对照 |
 | RET_OVERLAP | 普通 RET 尚未结束就采样了请求，应答开始时仍有效 | 同上 |
@@ -26,6 +27,54 @@ python -B -X utf8 asip.py examples/irq_sleep.asm --irq INT0@22x3 --limit 100 --i
 对照按本机输入同步及仲裁延迟寻找来源，只尝试一次。多项风险、来源不明确、超出窗口或同源脉冲冲突时不试跑。对照是外部输入假设，不能说明原硬件已修复，也不能据此规定最小脉宽。过短的观察窗口可能遗漏后续风险。未报告上述风险不代表程序其余功能正确。
 
 `--json` 的 original 和 replay 分别记录实际脉冲、外部与内核时钟、R0…7、SP、中断配置、DM1 访问及诊断。未对照时 replay 为空。`--trace` 增加逐拍数据。中断模式使用原版片内宏和零初始化，仅提供当前顶层采样字段。默认模式和 `--irq-replay` 均按原始结果退出，检测到风险返回 1，否则返回 0。
+
+## 多源仲裁和抢占
+
+[六路示例](../examples/irq_priority.asm)启用所有外部引脚，INT1、INT3、INT5 为高优先级。R0…R5 分别记录服务次数，主程序把 1 至 32 加入 R6，结束时写 R7=77。INT2…5 的服务程序使用 `clrb int_flag,位号` 读改写，避免用常数 0 抹掉其他挂起位。示例没有验证任意并发软件写入的原子性。
+
+```powershell
+python -B -X utf8 asip.py examples/irq_priority.asm --irq INT2@22x1 --irq INT3@32x1 --limit 150 --json nested.json
+python -B -X utf8 asip.py examples/irq_priority.asm --irq INT2@22x1 --irq INT0@27x1 --limit 150 --irq-replay --json lost.json
+python -B -X utf8 asip.py examples/irq_priority.asm --irq INT0@22x1 --irq INT1@26x1 --limit 150 --irq-replay --json switched.json
+```
+
+| 输入 | 应答及写栈 | 程序结果 |
+|---|---|---|
+| INT2 后由 INT3 抢占 | 第 30 拍 DM1[00FF] 存 0088，第 38 拍 DM1[0100] 存 002E。第 48、56 拍依次退栈 | R2、R3 各加 1，SP 恢复到 00FF，退出 0 |
+| 同级 INT2 后到达 INT0 | 第 30 拍取到 002B，第 31 拍 INT0 标志被清除，INT0 没有进入服务 | 原始 R0=0，报告 FOREIGN_CLEAR。对照改为 INT0@32x1，R0=1。两次 R6 均为 528，退出 1 |
+| INT0 应答期间到达 INT1 | 第 28、29 拍的有效请求向量从 0003 变成 0013，应答持续到第 30 拍 | 原始 R0=2、R1=0，报告 SOURCE_CHANGE。对照将 INT1 推迟到第 32 拍，两路各服务一次，退出 1 |
+
+**如何判断清错标志。** 控制器在应答期间仍会更新来源。即使第二拍 REQ 已经拉低，延迟的自动清除逻辑仍可能选中另一引脚。模拟器要求该引脚已使能、处于边沿模式，前一拍来源指向它，且清除信号有效、挂起位由 1 降为 0。如果该引脚在清除拍或前一拍有有效请求，可能已进入正常抢占，不据此报告漏服务。此项只诊断 INT0、INT1 自动清除窗口，不能检测任意软件清标志导致的丢失。
+
+多引脚命令会列出每段 ACK。JSON 的 `activity.responses` 中，`ack`、`ack_last` 是已观察到的应答首末拍，`sources` 只记录 REQ 有效的首个向量及其变化。`depth` 是成功识别的中断栈层数，普通 CALL 不计入。`address`、`resume` 是压栈字地址和保存值，`pop` 仅在读地址和数据匹配且随后观察到 RETI 清除时填入。连续应答跨来源时，保留原始 `dm1` 读写，不为无法配对的写入指定层数。保存值能被原样读回也可能是错误的返回地址，需核对恢复后的指令和写回。
+
+两路边沿的[验证报告](irq-priority.csv)覆盖运行、休眠、同级仲裁及高优先级抢占。报告按用例重新配置优先级，示例文件保持固定配置。多源输入不支持 `--irq-guard`，可使用下节的排队模式检查逐边沿时限。
+
+## 多源边沿排队
+
+`--irq-queue` 保留原版轨迹，再用相同的输入时间表驱动[测试台](../tests/dsp_top_tb.v)的边沿队列。**排队会改变实际送到 dsp_top 的引脚时刻和脉宽。** 评估芯片原始行为时请查看 `original`。此选项与 `--irq-guard`、`--irq-replay` 互斥。
+
+```powershell
+python -B -X utf8 asip.py examples/irq_priority.asm --irq INT0@22x1 --irq INT1@26x1 --irq INT2@26x1 --irq INT1@28x1 --irq-queue --irq-deadline 60 --limit 150 --json queue.json
+```
+
+原版在第 29 拍切换应答来源，第 72 拍压栈后未取到正确向量，结束时 R0…R2 分别为 3、0、0，R6=525，SP=0x100。排队后 INT1 两次抢占 INT0，随后主程序恢复并响应 INT2。R0…R2 分别为 1、2、1，R6=528，SP=0xFF。
+
+| 来源 | 输入拍 | 递送至 RTL | 向量取指 | 从输入到取指 | 配对退栈 |
+|---|---:|---:|---:|---:|---:|
+| INT0 | 22 | 22 | 30 | 8 | 72 |
+| INT1 | 26 | 31 | 37 | 11 | 47 |
+| INT1 | 28 | 51 | 57 | 29 | 67 |
+| INT2 | 26 | 76 | 82 | 56 | 92 |
+
+- **输入条件**　从首个边沿前一拍至观察结束，所有用到的引脚须保持使能、边沿触发及固定优先级。连续有效多拍或重叠的脉冲仅计一次，需先回到无效电平才有第二个边沿。仅验证外部引脚，不支持并发内部请求和软件置位。
+- **递送策略**　每路独立计数。空闲时优先选择高优先级，同级选编号较小的引脚，每次输出一拍。已送出的请求会等待应答结束和挂起标志清除，后来到达的高优先级请求需等到下一次选择。低优先级服务期间允许高优先级抢占。遇到未完成的控制流、蝶形访存或 RETI 清理时，测试台还会暂缓内核请求。按固定优先级排队时，低优先级可能长期等待。
+- **读取结果**　`queued.activity.queue` 按原始输入顺序记录引脚、起始拍 `start`、实际递送拍 `drive`、应答 `ack`、向量取指 `vector_clk`、总延迟 `latency` 和返回清除 `clear`。未观察到的事件保留 null。用 `--trace` 可逐拍对照 `pins` 与 `driven`，位 0 对应 INT0。
+- **时限和退出码**　队列模式按 `queued` 判定。总延迟从原始输入算起，包含排队、同步、唤醒和暂缓。例中时限设为 56 拍恰好通过，55 拍超时。完整且无风险、满足所设时限时返回 0，检测到风险、配置错误或完整轨迹超时返回 1，仍有排队、在途、未配对或返回未完成的事件时返回 2。窗口不足时可增大 `--limit`。
+
+[834 组对照](irq-queue.csv)包含两路冲突、三路同时到达、重复边沿和六路密集输入。休眠用例 `six_sleep` 中，INT0 至 INT5 均在外部第 22、24 拍各触发一次。原版在观察窗内各路服务次数为 `0 1 0 1 0 0`，报告 `VECTOR_MISS`。启用队列后 12 次服务均完成。
+
+**最长 229 拍来自排队模式下 INT4 的第二个边沿。** 该边沿第 24 拍到达，第 247 拍送至 RTL，第 253 拍取到向量。测试台等待 223 拍，递送后再用 6 拍。原版没有该边沿对应的完整服务记录。队列未设硬件容量上限，实测结果不能用作芯片响应上限或 GUI 单步耗时。
 
 ## 持续电平和连续边沿
 
@@ -81,11 +130,13 @@ JSON 同时保留 `original` 与 `guarded`，`selected` 指明判定退出码的
 
 ## 中断打断跳转或硬件循环
 
+本节及后面两节的 `irq_flow`、`irq_resources`、`irq_segmented` 时序取自历史调度实验。为复现相同的 PM 映像，相应命令显式使用 `--schedule`。去掉该参数即可按原始汇编运行，指令地址、结果和中断时刻可能不同。
+
 运行[带跳转表和两层子调用的示例](../examples/irq_flow.asm)。两条命令分别注入一次下降沿，每次运行都保留原版和保护轨迹。
 
 ```powershell
-python -B -X utf8 asip.py examples/irq_flow.asm --irq INT0@18x1 --irq-guard --limit 115
-python -B -X utf8 asip.py examples/irq_flow.asm --irq INT0@21x1 --irq-guard --limit 115
+python -B -X utf8 asip.py examples/irq_flow.asm --schedule --irq INT0@18x1 --irq-guard --limit 115
+python -B -X utf8 asip.py examples/irq_flow.asm --schedule --irq INT0@21x1 --irq-guard --limit 115
 ```
 
 | 引脚起点 | 诊断与采样拍 | 原版 R6 | 保护 R6 |
@@ -104,8 +155,8 @@ python -B -X utf8 asip.py examples/irq_flow.asm --irq INT0@21x1 --irq-guard --li
 运行[同一份程序](../examples/irq_resources.asm)，分别观察蝶形期间的单次中断和 32 轮 REP 中的三个边沿。
 
 ```powershell
-python -B -X utf8 asip.py examples/irq_resources.asm --irq INT0@18x1 --irq-guard --limit 260
-python -B -X utf8 asip.py examples/irq_resources.asm --irq INT0@30x1 --irq INT0@37x1 --irq INT0@50x1 --irq-guard --limit 260 --json holds.json
+python -B -X utf8 asip.py examples/irq_resources.asm --schedule --irq INT0@18x1 --irq-guard --limit 260
+python -B -X utf8 asip.py examples/irq_resources.asm --schedule --irq INT0@30x1 --irq INT0@37x1 --irq INT0@50x1 --irq-guard --limit 260 --json holds.json
 ```
 
 第一组原版有应答，未观察到配对压栈。保护模式在第 21 拍暂存，第 26 拍递送，R1…4 依次为 12、8、24、16。第二组保护模式在第 33 拍暂存，第 156 拍递送。三个下降沿只对应一次服务，保留 EDGE_COALESCED 提示。两次保护轨迹最终 R6 均为 2075，SP 均恢复为 0x00FF。
@@ -114,11 +165,13 @@ JSON 中 `activity.holds` 的 `start` 和 `offer` 为外部拍号，分别表示
 
 ## 逐边沿响应时限
 
+本节说明原始输入和单引脚保护的判定方法。开启 `--irq-queue` 时使用上文的[多源边沿排队](#多源边沿排队)记录。
+
 以下两个示例的蝶形和累加工作量相同。仅改变 REP 的分段和轮数，使用相同的四个 INT0 下降沿。这里选用 34 拍演示自动验收，实际时限应由应用确定。
 
 ```powershell
-python -B -X utf8 asip.py examples/irq_resources.asm --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260 --json long.json
-python -B -X utf8 asip.py examples/irq_segmented.asm --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260 --json split.json
+python -B -X utf8 asip.py examples/irq_resources.asm --schedule --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260 --json long.json
+python -B -X utf8 asip.py examples/irq_segmented.asm --schedule --irq INT0@30x1 --irq INT0@70x1 --irq INT0@110x1 --irq INT0@150x1 --irq-guard --irq-deadline 34 --limit 260 --json split.json
 ```
 
 | 保护仿真 | 向量取指拍号 | 自首个对应边沿起算的延迟 | 合并边沿拍号 | R0 / R6 / SP | 退出码 |
